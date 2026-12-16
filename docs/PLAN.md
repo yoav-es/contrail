@@ -418,6 +418,12 @@ I'll tell you the expected cost before starting any of them.
 
 ---
 
+## 10b. Continuous deployment (later)
+
+- **Now:** none. CI builds the images on every push.
+- **At v0.1.0:** a release workflow. On a version tag, it publishes the images to GitHub Container Registry (ghcr.io) and creates a GitHub Release.
+- **After v0.1.0 (your decision):** optionally a live demo deployment. Choose a host (a VPS running Compose, Fly.io or Render) and the cost. Going public with a demo needs your approval.
+
 ## 11. Decisions
 
 1. **Globe library:** react-globe.gl
@@ -425,7 +431,7 @@ I'll tell you the expected cost before starting any of them.
 3. **Router:** standard library `net/http`
 4. **Spec-first OpenAPI:** yes
 5. **Live region default:** Europe + Middle East
-6. **Repo:** a private monorepo named `contrail`
+6. **Repo:** a **public** monorepo named `contrail`, with gitleaks in CI and GitHub push protection for secrets
 
 ---
 
