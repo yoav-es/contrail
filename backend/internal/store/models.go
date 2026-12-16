@@ -8,6 +8,21 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type Aircraft struct {
+	Source         string
+	Icao24         string
+	Callsign       pgtype.Text
+	OriginCountry  pgtype.Text
+	FirstSeen      pgtype.Timestamptz
+	LastSeen       pgtype.Timestamptz
+	Location       interface{}
+	BaroAltitudeM  pgtype.Float4
+	VelocityMs     pgtype.Float4
+	HeadingDeg     pgtype.Float4
+	VerticalRateMs pgtype.Float4
+	OnGround       bool
+}
+
 type AircraftType struct {
 	ID   int64
 	Name string
@@ -64,6 +79,31 @@ type ImportRun struct {
 	Status       string
 	RowsLoaded   int32
 	RowsRejected int32
+}
+
+type PollRun struct {
+	ID               int64
+	Source           string
+	StartedAt        pgtype.Timestamptz
+	FinishedAt       pgtype.Timestamptz
+	Status           string
+	AircraftCount    int32
+	CreditsRemaining pgtype.Int4
+	Error            pgtype.Text
+}
+
+type Position struct {
+	Source         string
+	Icao24         string
+	ObservedAt     pgtype.Timestamptz
+	PollRunID      int64
+	Location       interface{}
+	BaroAltitudeM  pgtype.Float4
+	VelocityMs     pgtype.Float4
+	HeadingDeg     pgtype.Float4
+	VerticalRateMs pgtype.Float4
+	OnGround       bool
+	Callsign       pgtype.Text
 }
 
 type Route struct {

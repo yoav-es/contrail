@@ -6,6 +6,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Wave 3 contracts (M5): migration for `poll_runs`, the current-state
+  `aircraft` table and day-partitioned `positions`; `/live/status` and
+  `/live/aircraft` in the OpenAPI spec; behaviour spec for the simulator,
+  the poller, retention and poller metrics.
+
 ## [0.1.0] - 2026-12-16
 
 ### Added
