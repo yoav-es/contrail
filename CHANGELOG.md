@@ -6,6 +6,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-16
+
 ### Added
 - Project skeleton: Go backend (`api`, `migrate`), React web placeholder,
   Docker Compose with PostgreSQL + PostGIS.
@@ -68,3 +70,6 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Changed
 - Secret scanning runs the gitleaks CLI over the full history instead of the
   gitleaks GitHub Action.
+
+[Unreleased]: https://github.com/yoav-es/contrail/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/yoav-es/contrail/releases/tag/v0.1.0
