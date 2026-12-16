@@ -1,30 +1,23 @@
-import { useEffect, useState } from 'react'
-import { api } from './api/client'
+import { Route, Routes } from 'react-router'
+import { Layout } from './components/Layout'
+import { AirlinePage } from './pages/AirlinePage'
+import { AirlinesPage } from './pages/AirlinesPage'
+import { AirportPage } from './pages/AirportPage'
+import { ExplorePage } from './pages/ExplorePage'
+import { NotFoundPage } from './pages/NotFoundPage'
 
-type Status = 'checking' | 'ready' | 'unavailable'
-
-// Placeholder: proves the browser -> nginx -> Go API -> PostGIS path works.
+// The URL-to-page table, like a Go ServeMux: each <Route> maps a path
+// pattern to a component, and `:code` / `:id` become useParams() values.
 export default function App() {
-  const [status, setStatus] = useState<Status>('checking')
-
-  useEffect(() => {
-    const controller = new AbortController()
-    api
-      .GET('/readyz', { signal: controller.signal })
-      .then(({ response }) => setStatus(response.ok ? 'ready' : 'unavailable'))
-      .catch((err: unknown) => {
-        if (!(err instanceof DOMException && err.name === 'AbortError')) {
-          setStatus('unavailable')
-        }
-      })
-    return () => controller.abort()
-  }, [])
-
   return (
-    <main className="shell">
-      <h1>Contrail</h1>
-      <p>Flight routes on a globe. Under construction.</p>
-      <p className={`status status-${status}`}>API: {status}</p>
-    </main>
+    <Routes>
+      <Route element={<Layout />}>
+        <Route index element={<ExplorePage />} />
+        <Route path="airports/:code" element={<AirportPage />} />
+        <Route path="airlines" element={<AirlinesPage />} />
+        <Route path="airlines/:id" element={<AirlinePage />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
+    </Routes>
   )
 }
