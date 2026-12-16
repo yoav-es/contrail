@@ -25,6 +25,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Test helper that starts a migrated PostGIS, and a small fixture dataset.
 - CI `contracts` job: OpenAPI lint and checks that generated code is current.
 
+- Static-data importer (`cmd/importer`): downloads OurAirports and
+  OpenFlights, cleans and matches the data, and loads it in one transaction
+  with a checksum-based skip and an issue log. Runs as a one-shot Compose
+  service.
+- Black-box tests that run the real binaries (`backend/test/e2e`).
+
 ### Changed
 - Secret scanning runs the gitleaks CLI over the full history instead of the
   gitleaks GitHub Action.
