@@ -19,3 +19,6 @@ web/dist/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Agent worktrees (Claude Code)
+.claude/worktrees/
