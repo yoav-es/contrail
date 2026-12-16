@@ -15,11 +15,13 @@ import (
 
 	"github.com/yoav-es/contrail/backend/internal/airlines"
 	"github.com/yoav-es/contrail/backend/internal/airports"
+	"github.com/yoav-es/contrail/backend/internal/clock"
 	"github.com/yoav-es/contrail/backend/internal/connections"
 	"github.com/yoav-es/contrail/backend/internal/countries"
 	"github.com/yoav-es/contrail/backend/internal/datacache"
 	"github.com/yoav-es/contrail/backend/internal/httpapi"
 	"github.com/yoav-es/contrail/backend/internal/httpcache"
+	"github.com/yoav-es/contrail/backend/internal/live"
 	"github.com/yoav-es/contrail/backend/internal/metrics"
 	"github.com/yoav-es/contrail/backend/internal/stats"
 	"github.com/yoav-es/contrail/backend/internal/store"
@@ -33,6 +35,7 @@ type options struct {
 	engine       string
 	buildID      string
 	metrics      *metrics.Metrics
+	clock        clock.Clock
 }
 
 // WithCache turns the stats cache on or off (CACHE_ENABLED). Default on.
@@ -46,6 +49,9 @@ func WithBuildID(id string) Option { return func(o *options) { o.buildID = id } 
 
 // WithMetrics records Prometheus metrics into m.
 func WithMetrics(m *metrics.Metrics) Option { return func(o *options) { o.metrics = m } }
+
+// WithClock sets the clock the live endpoints use for "now". Default real.
+func WithClock(c clock.Clock) Option { return func(o *options) { o.clock = c } }
 
 // App is the assembled API.
 type App struct {
@@ -112,6 +118,7 @@ func New(pool *pgxpool.Pool, log *slog.Logger, opts ...Option) (*App, error) {
 		Airlines:    airlines.NewService(q),
 		Connections: connections.NewService(q, engine, o.metrics.ConnectionsSearch),
 		Stats:       stats.NewService(stats.NewQuerier(q), statsSnapshot),
+		Live:        live.NewService(q, o.clock),
 	}, log,
 		httpapi.WithMetrics(o.metrics),
 		httpapi.WithReadiness(func(ctx context.Context) error {
