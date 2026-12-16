@@ -62,6 +62,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   and p90, top countries; Recharts, lazy-loaded), Connections page (paths
   with up to two stops drawn on the globe), and a network overview on the
   Explore globe when no airport is selected.
+- Release workflow: on a version tag, publish the api and web images to
+  GitHub Container Registry and create a GitHub Release from the CHANGELOG.
 
 ### Changed
 - Secret scanning runs the gitleaks CLI over the full history instead of the
