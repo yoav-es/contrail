@@ -142,3 +142,47 @@ On success, print one summary line per source to stdout:
 importer: ourairports/airports.csv loaded=NNNNN rejected=NN
 ```
 Log through `log/slog` (JSON) to stderr.
+
+## Clarifications (decided during M1 integration)
+
+The importer agent and the tester each reported gaps in this spec. These
+rules are now part of the contract:
+
+1. **Field mapping:** airports copy `ident`, `name` and `elevation_ft`. An
+   empty elevation becomes NULL; a non-integer elevation gives `invalid_row`.
+2. **Countries:** a row whose continent isn't one of
+   `AF AN AS EU NA OC SA`, whose code isn't 2 characters, or whose name is
+   missing, is rejected as `invalid_row`. Airports in that country are then
+   rejected as `unknown_country`.
+3. **Coordinates:** a value that isn't a number gives `invalid_row`. A
+   missing, out-of-range or NaN value gives `invalid_location`.
+4. **Codes:** a code longer than its column (`char(n)`) becomes NULL. An
+   ICAO code shared by several airports counts as not matching, like the
+   "exactly one" rule for airline codes.
+5. **Duplicates:** a duplicate airport id, airport ident or airline id gives
+   `invalid_row`; the first row wins.
+6. **Rejected vs. issue:**
+   - `rows_rejected` counts the rows **not loaded**. Each rejected row has
+     exactly one issue.
+   - Rows that load but log an issue (`duplicate_iata`, `unmapped_country`,
+     `duplicate_aircraft_iata`) don't count as rejected.
+   - When both ends of a route are unmatched, one `unmatched_airport` issue
+     names both codes.
+7. **Route checks** apply in this order, and the first failing rule decides
+   the issue kind:
+   1. `invalid_row` (columns, stops)
+   2. `unmatched_airline`
+   3. `unmatched_airport`
+   4. `same_airport`
+   5. `duplicate_route`
+8. **Duplicate IATA codes** are decided only among airports that are kept
+   (after the country and location checks).
+9. **Equipment** of `\N` becomes an empty array. An airline whose country
+   name is `\N` gets `country_code = NULL`, with issue `unmapped_country`.
+10. **`openflights/countries.dat`:** its `rows_loaded` counts the mapping
+    rows read; nothing is stored from it.
+11. **Skipped runs** still print the summary lines, with
+    `loaded=0 rejected=0`.
+12. **Failed runs:** issues from a failed attempt are rolled back with the
+    data. Any `import_runs` rows already written for the attempt end as
+    `failed`.
