@@ -107,3 +107,16 @@ through the route network**, not a bookable trip. The UI says so.
   set of airport pairs including big hubs (LHR→SYD, JFK→BKK) and a pair with
   no path. The results go in the M4 report, and the faster engine becomes
   the default.
+
+## Clarifications (decided during integration)
+1. **Order of checks:** parameter validation first (400), then the codes
+   are resolved (404, `from` before `to`), then the same-airport check (400).
+2. **Booleans** accept only `true` and `false`; `same_airline=1` is a 400,
+   as in M2.
+3. **`max_detour=1` keeps the direct route.** The cap is widened by a
+   relative 1e-9 so floating-point rounding never drops it.
+4. **Pruning bound:** the memory engine uses 0.99 × the haversine distance
+   (on a sphere) as the remaining-distance lower bound. PostGIS measures on
+   the ellipsoid, which can be up to about 0.5% shorter, so the 0.99 keeps
+   the bound admissible.
+

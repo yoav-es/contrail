@@ -22,3 +22,18 @@ func (q *Queries) CountAirports(ctx context.Context) (int64, error) {
 	err := row.Scan(&count)
 	return count, err
 }
+
+const getDataVersion = `-- name: GetDataVersion :one
+SELECT coalesce(max(id), 0)::int8 AS version
+FROM import_runs
+WHERE status = 'succeeded'
+`
+
+// The data version: the newest succeeded import run, 0 before any import.
+// It is part of every ETag and tells the cache when to rebuild.
+func (q *Queries) GetDataVersion(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, getDataVersion)
+	var version int64
+	err := row.Scan(&version)
+	return version, err
+}

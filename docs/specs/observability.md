@@ -39,7 +39,9 @@ registered too.
 - **`prometheus`** (`prom/prometheus`, pinned version):
   - scrapes `api:9091` every 5 s; config in `observability/prometheus.yml`
   - retention 7 days, kept in a named volume
-  - runs with `--web.enable-remote-write-receiver`, so k6 can push results
+  - runs with `--web.enable-otlp-receiver`, so k6 can push results over
+    OpenTelemetry (OTLP). k6 2.x deprecated its Prometheus remote-write
+    output in favour of OpenTelemetry, so the contract uses OTLP.
   - port 9090 bound to `127.0.0.1` only
 - **`grafana`** (`grafana/grafana`, pinned version):
   - port 3001 bound to `127.0.0.1`
@@ -70,17 +72,18 @@ registered too.
 5. **Load test (k6):**
    - virtual users
    - k6's request rate, latency percentiles and failed-check rate, pushed
-     by k6's Prometheus remote-write output
+     by k6's OpenTelemetry output into Prometheus's OTLP receiver
    - shown next to the API's own latency, to tell client-side from
      server-side time
 
 ## Load test
-- **Script:** `loadtest/static.ts` (TypeScript; k6 1.x runs it directly).
+- **Script:** `loadtest/static.ts` (TypeScript; k6 2.x runs it directly).
   Helpers are typed, and the base URL comes from `__ENV.BASE_URL` (default
   `http://api:8080/api/v1`).
 - **Run:** in Docker on the Compose network, e.g.
-  `docker compose run --rm k6 run /scripts/static.ts`. The `k6` service sits
-  in the `observability` profile, and results stream to Prometheus.
+  `docker compose --profile observability run --rm k6 run -o opentelemetry /scripts/static.ts`.
+  The `k6` service sits in the `observability` profile, and with `-o opentelemetry` results
+  stream to Prometheus.
 - **Mix per iteration** (a weighted random choice, then a 1 s think time):
   - 30%: airport routes for a random hub
   - 15%: airport search (`q` from a fixed word list)

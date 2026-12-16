@@ -7,6 +7,7 @@ import (
 
 	"github.com/yoav-es/contrail/backend/internal/airlines"
 	"github.com/yoav-es/contrail/backend/internal/airports"
+	"github.com/yoav-es/contrail/backend/internal/connections"
 	"github.com/yoav-es/contrail/backend/internal/model"
 )
 
@@ -34,11 +35,26 @@ type AirlineService interface {
 	Routes(ctx context.Context, id int64) (model.AirlineRoutes, error)
 }
 
+// ConnectionService answers /connections.
+type ConnectionService interface {
+	Search(ctx context.Context, p connections.Params) (model.Connections, error)
+}
+
+// StatsService answers /stats/*.
+type StatsService interface {
+	TopAirports(ctx context.Context, by string, limit int) (model.TopAirports, error)
+	Histogram(ctx context.Context, bucketKm int) (model.DistanceHistogram, error)
+	Countries(ctx context.Context, by string, limit int) (model.CountryStatsList, error)
+	Network(ctx context.Context, limit int) (model.List[model.NetworkAirport], error)
+}
+
 // Services bundles the data services the handlers call.
 type Services struct {
-	Countries CountryService
-	Airports  AirportService
-	Airlines  AirlineService
+	Countries   CountryService
+	Airports    AirportService
+	Airlines    AirlineService
+	Connections ConnectionService
+	Stats       StatsService
 }
 
 // Page sizes from the spec.

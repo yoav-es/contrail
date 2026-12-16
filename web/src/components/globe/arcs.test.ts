@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AirportSummary, Destination, Route } from '../../api/client'
-import { destinationArcs, networkArcs } from './arcs'
+import { destinationArcs, itineraryArcs, networkArcs, overviewPoints } from './arcs'
 
 const airport = (ident: string, iata: string | null, lat: number, lon: number): AirportSummary => ({
   ident,
@@ -104,5 +104,41 @@ describe('networkArcs', () => {
 
   it('returns nothing for no routes', () => {
     expect(networkArcs([])).toEqual({ arcs: [], points: [] })
+  })
+})
+
+describe('itineraryArcs', () => {
+  it('draws one arc per leg in order, with the origin highlighted', () => {
+    const legAirline = (name: string, codeshare = false) => ({ id: 1, name, iata: null, codeshare, stops: 0 })
+    const data = itineraryArcs({
+      stops: 1,
+      total_distance_km: 9147.7,
+      detour_factor: 1.001,
+      legs: [
+        { src: TLV, dst: LHR, distance_km: 3593.1, airlines: [legAirline('El <Al>', true)] },
+        { src: LHR, dst: JFK, distance_km: 5554.6, airlines: [legAirline('British Airways')] },
+      ],
+    })
+    expect(data.arcs.map((a) => a.id)).toEqual(['0-LLBG-EGLL', '1-EGLL-KJFK'])
+    expect(data.arcs[0].label).toContain('Leg 1: TLV → LHR')
+    expect(data.arcs[0].label).toContain('El &#60;Al&#62; (codeshare)')
+    expect(data.points.map((p) => [p.code, p.role])).toEqual([
+      ['TLV', 'origin'],
+      ['LHR', 'other'],
+      ['JFK', 'other'],
+    ])
+  })
+})
+
+describe('overviewPoints', () => {
+  it('sizes points by the square root of their routes', () => {
+    const data = overviewPoints([
+      { airport: TLV, routes: 16, destinations: 7 },
+      { airport: LHR, routes: 4, destinations: 4 },
+    ])
+    expect(data.arcs).toEqual([])
+    expect(data.points[0].radius).toBeCloseTo(0.9)
+    expect(data.points[1].radius).toBeCloseTo(0.15 + 0.75 / 2)
+    expect(data.points[0].label).toContain('16 routes · 7 destinations')
   })
 })

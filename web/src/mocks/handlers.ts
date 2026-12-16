@@ -1,56 +1,26 @@
-import type { AirlineSummary, Airport, AirportSummary, Destination, Problem, Route } from '../api/client'
+import type { Airport, AirportSummary, Destination, Route } from '../api/client'
+import { handleConnections } from './connections'
 import { airlines, airports, countries, routes, type FixtureAirline, type FixtureAirport } from './fixture'
+import {
+  airlineSummary,
+  badRequest,
+  byIata,
+  distanceKm,
+  findAirport,
+  json,
+  notFound,
+  problem,
+  summary,
+} from './shared'
+import { handleStats } from './stats'
+
+export { problem } from './shared'
 
 // A fake implementation of the API, in memory, over the fixture data.
 // It follows api/openapi.yaml and docs/specs/api-static.md closely enough for
 // the UI (ordering, filters, cursors, 400/404 problems) but it is not the
-// spec's reference: fuzzy search is a plain substring match, and distances
-// use the haversine formula, so they can differ from PostGIS by a few km.
-
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
-
-export const problem = (status: number, title: string, detail: string) =>
-  new Response(JSON.stringify({ type: 'about:blank', title, status, detail } satisfies Problem), {
-    status,
-    headers: { 'Content-Type': 'application/problem+json' },
-  })
-
-const badRequest = (detail: string) => problem(400, 'Bad Request', detail)
-const notFound = (detail: string) => problem(404, 'Not Found', detail)
-
-const round = (n: number, digits: number) => Math.round(n * 10 ** digits) / 10 ** digits
-
-function distanceKm(a: FixtureAirport, b: FixtureAirport): number {
-  const rad = Math.PI / 180
-  const dLat = (b.location.lat - a.location.lat) * rad
-  const dLon = (b.location.lon - a.location.lon) * rad
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(a.location.lat * rad) * Math.cos(b.location.lat * rad) * Math.sin(dLon / 2) ** 2
-  return round(2 * 6371.0088 * Math.asin(Math.sqrt(h)), 1)
-}
-
-const byIata = new Map(airports.filter((a) => a.iata).map((a) => [a.iata!, a]))
-
-function summary(a: FixtureAirport): AirportSummary {
-  const { ident, iata, name, type, municipality, country_code, location } = a
-  return { ident, iata, name, type, municipality, country_code, location }
-}
-
-function airlineSummary(a: FixtureAirline): AirlineSummary {
-  const { id, name, iata, icao, country_code, active } = a
-  return { id, name, iata, icao, country_code, active }
-}
-
-function findAirport(code: string): FixtureAirport | undefined {
-  const c = code.toUpperCase()
-  return (
-    (c.length === 3 ? byIata.get(c) : undefined) ??
-    airports.find((a) => a.ident === c) ??
-    airports.find((a) => a.icao === c)
-  )
-}
+// spec's reference: fuzzy search is a plain substring match. Distances are
+// measured on the WGS84 ellipsoid like PostGIS, so they match the API's.
 
 // Opaque cursors: base64 of the next offset. Clients must not parse them.
 function paginate<T>(rows: T[], params: URLSearchParams): Response | { items: T[]; next_cursor: string | null } {
@@ -214,6 +184,8 @@ export function handle(method: string, url: URL): Response {
     if (!airport) return notFound(`airport "${code}" not found`)
     return m[2] ? airportRoutes(airport, params.get('direction') ?? 'out') : json(airportDetail(airport))
   }
+  if (path === '/connections') return handleConnections(params)
+  if (path.startsWith('/stats/')) return handleStats(path, params)
   if (path === '/airlines') return listAirlines(params)
   if ((m = path.match(/^\/airlines\/([^/]+)(\/routes)?$/))) {
     const airline = findAirline(decodeURIComponent(m[1]))

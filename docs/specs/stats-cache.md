@@ -77,8 +77,9 @@ was checked with SQL against it.
   - `Cache-Control: public, max-age=300`
 - **Conditional requests:** if the request's `If-None-Match` contains the
   current ETag (a single value, a comma-separated list, or `*`), the answer
-  is **304** with the same two headers and **no body**. The handler's query
-  is not run. Weak validators (`W/"..."`) match too (RFC 9110 weak comparison).
+  is **304** with the same two headers and **no body**, provided the
+  request would otherwise have been a 200. Weak validators (`W/"..."`) match
+  too (RFC 9110 weak comparison).
 - **Errors (400/404) carry no ETag** and never return 304.
 
 ## The in-process cache
@@ -108,3 +109,22 @@ was checked with SQL against it.
   `import_runs` row plus extra routes. Within `CACHE_REFRESH_INTERVAL` (set
   short in tests), `/stats/network` shows the new numbers and the ETag
   changes.
+
+## Clarifications (decided during integration)
+1. **Errors win over a matching ETag.** The ETag is the same for every URL,
+   so a request with bad parameters could carry a matching `If-None-Match`.
+   RFC 9110 §13.1 says preconditions are ignored when the response would not
+   be a 2xx. So the handler always runs, and only a 200 becomes a 304 (the
+   body is discarded, not sent). This replaces an earlier line saying the
+   handler's query is not run on a match.
+2. **Before the first snapshot:** data endpoints send no ETag. `/stats/*`
+   (with the cache on) and `/connections` on the memory engine answer
+   `503` problem+json, "data is loading". `/readyz` is 503 until then, so
+   Compose and load balancers don't route traffic there.
+3. **ETag with `CACHE_ENABLED=false`:** the version still comes from the
+   snapshot's refresher, so the ETag can lag a new import by up to one
+   refresh interval.
+4. **Metric `route` label:** the mux pattern without the method
+   (`/api/v1/airports/{code}`). Unmatched paths, 405s and the catch-all
+   become `unmatched`; unusual methods become `method="other"`.
+

@@ -10,7 +10,8 @@ import { createMockFetch } from '../mocks/handlers'
 vi.mock('react-globe.gl', () => ({
   default: (props: {
     arcsData?: { id: string; label: string }[]
-    pointsData?: { id: string }[]
+    pointsData?: { id: string; code: string }[]
+    onPointClick?: (point: object) => void
     width?: number
     height?: number
   }) => (
@@ -27,6 +28,15 @@ vi.mock('react-globe.gl', () => ({
           </li>
         ))}
       </ul>
+      {props.onPointClick && (
+        <ul aria-label="Globe points">
+          {props.pointsData?.map((p) => (
+            <li key={p.id}>
+              <button type="button" aria-label={`Point ${p.code}`} onClick={() => props.onPointClick?.(p)} />
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   ),
 }))

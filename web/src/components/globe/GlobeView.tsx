@@ -78,7 +78,7 @@ export default function GlobeView({ data, width, height, focus, onPointClick }: 
       pointLng="lng"
       pointLabel="label"
       pointColor={(p: object) => ((p as GlobePoint).role === 'origin' ? '#f4b860' : '#5eead4')}
-      pointRadius={(p: object) => ((p as GlobePoint).role === 'origin' ? 0.55 : 0.3)}
+      pointRadius={(p: object) => (p as GlobePoint).radius ?? ((p as GlobePoint).role === 'origin' ? 0.55 : 0.3)}
       pointAltitude={0.01}
       // Merging points into one mesh is much faster but disables hover/click.
       pointsMerge={data.points.length > 300}

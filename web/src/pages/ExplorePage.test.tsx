@@ -34,6 +34,22 @@ describe('Explore page', () => {
     expect(screen.getByTestId('globe')).toHaveAttribute('data-points', '8')
   })
 
+  it('shows the network overview when no airport is selected', async () => {
+    renderWithProviders(<App />)
+    await waitFor(() => expect(screen.getByTestId('globe')).toHaveAttribute('data-points', '9'))
+    expect(within(screen.getByRole('list', { name: 'Globe arcs' })).queryAllByRole('listitem')).toHaveLength(0)
+    expect(screen.getByText(/The globe shows the 9 busiest airports/)).toBeInTheDocument()
+  })
+
+  it('selects an airport by clicking its overview point', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<App />)
+    const tlv = await screen.findByRole('button', { name: 'Point TLV' })
+    await user.click(tlv)
+    expect(await screen.findByRole('heading', { name: /Ben Gurion International Airport/ })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('globe')).toHaveAttribute('data-points', '8'))
+  })
+
   it('says when a search finds nothing', async () => {
     const user = userEvent.setup()
     renderWithProviders(<App />)

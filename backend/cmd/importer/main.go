@@ -37,7 +37,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 
-	cfg, err := config.FromEnv(os.Getenv)
+	cfg, err := config.FromEnv(os.LookupEnv)
 	if err != nil {
 		return err
 	}
