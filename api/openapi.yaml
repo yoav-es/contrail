@@ -1,0 +1,66 @@
+openapi: 3.1.0
+info:
+  title: Contrail API
+  version: 0.0.0
+  description: |
+    Flight routes and live air traffic. This file is the contract:
+    the Go handlers implement it and the web types are generated from it.
+servers:
+  - url: /api/v1
+
+paths:
+  /healthz:
+    get:
+      summary: Liveness. The process is up; does not touch the database.
+      operationId: getHealthz
+      tags: [health]
+      responses:
+        "200":
+          description: Alive
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Status"
+
+  /readyz:
+    get:
+      summary: Readiness. The database is reachable.
+      operationId: getReadyz
+      tags: [health]
+      responses:
+        "200":
+          description: Ready to serve traffic
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Status"
+        "503":
+          $ref: "#/components/responses/Problem"
+
+components:
+  schemas:
+    Status:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          examples: [ok, ready]
+
+    Problem:
+      description: RFC 9457 problem details.
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string, examples: ["about:blank"] }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+
+  responses:
+    Problem:
+      description: Error
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
