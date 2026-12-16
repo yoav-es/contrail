@@ -314,7 +314,7 @@ sequenceDiagram
 
 ## 7. API (v1)
 
-> The full contract for the static endpoints (wave 1) is in `api/openapi.yaml`. `/connections` and `/stats/*` are specified in the wave 2 contract, and `/live/*` in wave 3.
+> The full contract for the static endpoints (wave 1) is in `api/openapi.yaml`. `/connections` and `/stats/*` are specified in the wave 2 contract (behaviour in `docs/specs/connections.md`, `stats-cache.md` and `observability.md`), and `/live/*` in wave 3.
 
 All endpoints are under `/api/v1`, return JSON, and report errors as problem+json. Pagination uses a cursor: each page returns a token for the next one, which stays stable as data changes.
 
@@ -331,10 +331,11 @@ The contract lives in `api/openapi.yaml`. TypeScript types for the frontend are 
 | GET | `/airlines?q=&country=&active=&cursor=` | Search airlines |
 | GET | `/airlines/{id}` | Airline detail (numeric id: airline IATA codes are reused) |
 | GET | `/airlines/{id}/routes` | Airline network |
-| GET | `/connections?from=&to=&max_stops=2` | Direct + 1–2 stop itineraries, by distance and detour factor |
-| GET | `/stats/airports/top?by=routes\|airlines` | Chart data |
+| GET | `/connections?from=&to=&max_stops=&max_detour=&same_airline=` | Direct + 1–2 stop itineraries, by distance and detour factor |
+| GET | `/stats/airports/top?by=routes\|destinations\|airlines` | Chart data |
 | GET | `/stats/routes/distance-histogram` | Chart data |
-| GET | `/stats/countries` | Chart data |
+| GET | `/stats/countries?by=` | Chart data |
+| GET | `/stats/network` | Busiest airports as points for the empty Explore globe |
 | GET | `/live/aircraft?bbox=` | Current aircraft in a bounding box |
 | GET | `/live/aircraft/{icao24}/track?since=` | Recent track (LineString) |
 | GET | `/live/stream?bbox=` | SSE stream of snapshots |
@@ -415,11 +416,11 @@ flowchart LR
 | M1 | Static import | Importer, schema, data-quality report, Testcontainers tests |
 | M2 | Core API | Airports, airlines, routes, nearby, search, pagination, openapi.yaml |
 | M3 | Frontend base | Globe with route arcs, tables, airport and airline pages |
-| M4 | Connections + charts | Connection search (SQL recursive CTE vs in-memory graph, benchmarked), stats endpoints, charts, an API load test (k6, results in the M4 report). **v0.1.0** |
+| M4 | Connections + charts | Connection search (SQL recursive CTE vs in-memory graph, benchmarked), stats endpoints, charts, a network overview for the globe, an in-process data cache with ETags, Prometheus metrics with Grafana dashboards (opt-in Compose profile), an API load test (k6 in TypeScript, results in the M4 report). **v0.1.0** |
 | M5 | Live ingestion | `PositionSource`, replay source, poller, partitions and retention, poll_runs |
 | M6 | Live sources | OpenSky (OAuth2) + adsb.lol clients, adaptive pacing, 429 handling |
 | M7 | Live UI | LISTEN/NOTIFY → SSE hub, aircraft on globe, tracks, live charts. **v0.2.0** |
-| M8 | Polish | README with architecture and screenshots, optional Prometheus `/metrics`, docs |
+| M8 | Polish | README with architecture and screenshots, docs. (Prometheus and Grafana moved to M4.) |
 
 **Where subagents help**
 - In M3, frontend pages can be built in parallel with M2 once `openapi.yaml` is agreed.
