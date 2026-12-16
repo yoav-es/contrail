@@ -35,7 +35,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("open: %w", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }() // nothing useful to do if closing fails
 
 	n, err := migrations.Up(ctx, db)
 	if err != nil {
