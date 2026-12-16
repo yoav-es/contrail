@@ -43,6 +43,26 @@ and the project uses [Semantic Versioning](https://semver.org/).
   ETag and `304 Not Modified` on every data endpoint, and behaviour specs
   for connections, stats with the data cache, and observability.
 
+- Connections API (`/connections`): itineraries with up to two stops,
+  detour cap and same-airline filter, with two interchangeable engines
+  (in-memory graph with A*-style pruning, and SQL), `CONNECTIONS_ENGINE`.
+- Stats API: top airports, route distance histogram, country stats and the
+  network overview for the globe.
+- In-process data snapshot cache, refreshed when a new import succeeds
+  (`CACHE_ENABLED`, `CACHE_REFRESH_INTERVAL`); `/readyz` waits for it.
+- `ETag`, `Cache-Control` and `304 Not Modified` on every data endpoint;
+  the build id comes from the `BUILD_ID` image build argument.
+- Prometheus metrics on a separate internal listener (`METRICS_ADDR`,
+  default `:9091`): requests, latency, cache, connections search and the
+  database pool.
+- Observability profile in Compose (`--profile observability`): Prometheus,
+  Grafana with five provisioned dashboards, and a k6 load test in
+  TypeScript streaming results over OpenTelemetry.
+- Web: Stats page (busiest airports, route distance histogram with median
+  and p90, top countries; Recharts, lazy-loaded), Connections page (paths
+  with up to two stops drawn on the globe), and a network overview on the
+  Explore globe when no airport is selected.
+
 ### Changed
 - Secret scanning runs the gitleaks CLI over the full history instead of the
   gitleaks GitHub Action.
