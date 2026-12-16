@@ -29,3 +29,20 @@ export type DestinationAirline = Destination['airlines'][number]
 export type Route = Schemas['Route']
 export type Problem = Schemas['Problem']
 export type Direction = 'out' | 'in'
+export type Itinerary = Schemas['Itinerary']
+export type Leg = Schemas['Leg']
+export type LegAirline = Leg['airlines'][number]
+export type TopAirport = Schemas['TopAirport']
+export type DistanceBucket = Schemas['DistanceBucket']
+export type CountryStats = Schemas['CountryStats']
+export type NetworkAirport = Schemas['NetworkAirport']
+
+// Response bodies and query options of the M4 endpoints.
+type Ok<P extends keyof paths> = paths[P]['get']['responses'][200]['content']['application/json']
+type Query<P extends keyof paths> = NonNullable<paths[P]['get']['parameters']['query']>
+export type Connections = Ok<'/connections'>
+export type ConnectionsQuery = Query<'/connections'>
+export type DistanceHistogram = Ok<'/stats/routes/distance-histogram'>
+export type TopAirportsBy = NonNullable<Query<'/stats/airports/top'>['by']>
+export type CountriesBy = NonNullable<Query<'/stats/countries'>['by']>
+export type BucketKm = NonNullable<Query<'/stats/routes/distance-histogram'>['bucket_km']>

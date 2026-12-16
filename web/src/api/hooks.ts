@@ -1,5 +1,5 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { api, type Direction } from './client'
+import { api, type BucketKm, type ConnectionsQuery, type CountriesBy, type Direction, type TopAirportsBy } from './client'
 import { unwrap } from './errors'
 
 // One hook per endpoint. Components never call `api` directly: they call
@@ -16,6 +16,11 @@ export const queryKeys = {
   airlines: (filters: AirlineFilters) => ['airlines', filters] as const,
   airline: (id: number) => ['airline', id] as const,
   airlineRoutes: (id: number) => ['airline', id, 'routes'] as const,
+  connections: (q: ConnectionsQuery) => ['connections', q] as const,
+  topAirports: (by: TopAirportsBy, limit: number) => ['stats', 'airports', by, limit] as const,
+  distanceHistogram: (bucketKm: BucketKm) => ['stats', 'histogram', bucketKm] as const,
+  countryStats: (by: CountriesBy, limit: number) => ['stats', 'countries', by, limit] as const,
+  network: (limit: number) => ['stats', 'network', limit] as const,
 }
 
 export function useCountries() {
@@ -103,5 +108,57 @@ export function useAirlineRoutes(id: number) {
     queryFn: async ({ signal }) =>
       unwrap(await api.GET('/airlines/{id}/routes', { params: { path: { id } }, signal })),
     enabled: Number.isInteger(id) && id > 0,
+  })
+}
+
+/** Itineraries from one airport to another. Disabled until both are set. */
+export function useConnections(query: ConnectionsQuery | null) {
+  return useQuery({
+    queryKey: queryKeys.connections(query ?? { from: '', to: '' }),
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET('/connections', { params: { query: query! }, signal })),
+    enabled: query !== null && query.from !== '' && query.to !== '',
+  })
+}
+
+// The stats hooks keep the previous result while a `by` switch loads, so
+// the chart doesn't flash empty.
+
+export function useTopAirports(by: TopAirportsBy, limit = 15) {
+  return useQuery({
+    queryKey: queryKeys.topAirports(by, limit),
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET('/stats/airports/top', { params: { query: { by, limit } }, signal })),
+    placeholderData: keepPreviousData,
+  })
+}
+
+export function useDistanceHistogram(bucketKm: BucketKm = 500) {
+  return useQuery({
+    queryKey: queryKeys.distanceHistogram(bucketKm),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET('/stats/routes/distance-histogram', { params: { query: { bucket_km: bucketKm } }, signal }),
+      ),
+    placeholderData: keepPreviousData,
+  })
+}
+
+export function useCountryStats(by: CountriesBy, limit = 15) {
+  return useQuery({
+    queryKey: queryKeys.countryStats(by, limit),
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET('/stats/countries', { params: { query: { by, limit } }, signal })),
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** The busiest airports, for the globe overview. Only runs when enabled. */
+export function useNetwork(enabled = true, limit = 500) {
+  return useQuery({
+    queryKey: queryKeys.network(limit),
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET('/stats/network', { params: { query: { limit } }, signal })),
+    enabled,
   })
 }

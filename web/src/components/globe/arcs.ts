@@ -1,5 +1,5 @@
-import type { AirportSummary, Destination, Direction, Route } from '../../api/client'
-import { airportCode, escapeHtml, formatKm } from '../../lib/format'
+import type { AirportSummary, Destination, Direction, Itinerary, NetworkAirport, Route } from '../../api/client'
+import { airportCode, escapeHtml, formatCount, formatKm } from '../../lib/format'
 
 // Pure functions that turn API responses into what the globe draws.
 // No React and no three.js here, so they are easy to unit-test.
@@ -24,6 +24,8 @@ export interface GlobePoint {
   lng: number
   role: 'origin' | 'other'
   label: string
+  /** Point radius in degrees, when it encodes a value (overview). */
+  radius?: number
 }
 
 export interface GlobeData {
@@ -105,6 +107,46 @@ export function networkArcs(routes: Route[]): GlobeData {
   })
 
   return { arcs, points: [...airports.values()].map((a) => point(a, 'other')) }
+}
+
+/**
+ * One itinerary: an arc per leg, in flying order, and a point per airport
+ * (the origin highlighted). Labels name the leg and its airlines.
+ */
+export function itineraryArcs(itinerary: Itinerary): GlobeData {
+  const arcs = itinerary.legs.map((leg, i): GlobeArc => {
+    const names = leg.airlines.map((l) => escapeHtml(l.name) + (l.codeshare ? ' (codeshare)' : ''))
+    return {
+      id: `${i}-${leg.src.ident}-${leg.dst.ident}`,
+      startLat: leg.src.location.lat,
+      startLng: leg.src.location.lon,
+      endLat: leg.dst.location.lat,
+      endLng: leg.dst.location.lon,
+      weight: 3,
+      label:
+        `<b>Leg ${i + 1}: ${escapeHtml(airportCode(leg.src))} → ${escapeHtml(airportCode(leg.dst))}</b><br>` +
+        `${formatKm(leg.distance_km)} · ${names.join(', ')}`,
+    }
+  })
+  const stops = [itinerary.legs[0].src, ...itinerary.legs.map((l) => l.dst)]
+  return { arcs, points: stops.map((a, i) => point(a, i === 0 ? 'origin' : 'other')) }
+}
+
+/**
+ * The network overview: one point per airport, no arcs. The point's area
+ * grows with its route count (radius ∝ √routes), so a hub with 4× the
+ * routes looks 4× as big, not 16×.
+ */
+export function overviewPoints(items: NetworkAirport[]): GlobeData {
+  const max = Math.max(1, ...items.map((i) => i.routes))
+  const points = items.map((i): GlobePoint => ({
+    ...point(i.airport, 'other'),
+    radius: 0.15 + 0.75 * Math.sqrt(i.routes / max),
+    label:
+      `<b>${escapeHtml(airportCode(i.airport))}</b> ${escapeHtml(i.airport.name)}<br>` +
+      `${formatCount(i.routes)} routes · ${formatCount(i.destinations)} destinations`,
+  }))
+  return { arcs: [], points }
 }
 
 /** Most arcs drawn at once. More is slow on weak or software-only GPUs. */

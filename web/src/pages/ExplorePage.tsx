@@ -1,13 +1,17 @@
 import { useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { useAirportRoutes } from '../api/hooks'
+import { useAirportRoutes, useNetwork } from '../api/hooks'
 import { AirportSearch } from '../components/AirportSearch'
 import { Globe } from '../components/globe/Globe'
-import { destinationArcs, type GlobeData } from '../components/globe/arcs'
+import { destinationArcs, overviewPoints, type GlobeData } from '../components/globe/arcs'
 import { Empty, ErrorState, Loading } from '../components/States'
 import { airportCode, airportPlace, formatKm } from '../lib/format'
 
 const noData: GlobeData = { arcs: [], points: [] }
+
+// The globe merges more than 300 points into one mesh, which turns off
+// clicking; the overview stays under that so every point can be selected.
+const OVERVIEW_LIMIT = 300
 
 /**
  * Explore (`/`): a globe and an airport search. The selected airport lives
@@ -18,15 +22,17 @@ export function ExplorePage() {
   const [params, setParams] = useSearchParams()
   const code = params.get('airport')
   const routes = useAirportRoutes(code)
+  // With no airport selected, the globe shows the busiest airports instead.
+  const network = useNetwork(code === null, OVERVIEW_LIMIT)
   const select = (next: string) => setParams({ airport: next })
 
   // useMemo: recompute the arcs only when the response changes, not on
   // every render. The globe compares by reference, so this also avoids
   // redrawing it.
-  const globeData = useMemo(
-    () => (routes.data ? destinationArcs(routes.data.airport, routes.data.items) : noData),
-    [routes.data],
-  )
+  const globeData = useMemo(() => {
+    if (code === null) return network.data ? overviewPoints(network.data.items) : noData
+    return routes.data ? destinationArcs(routes.data.airport, routes.data.items) : noData
+  }, [code, routes.data, network.data])
   const origin = routes.data?.airport
   const focus = useMemo(() => (origin ? { lat: origin.location.lat, lng: origin.location.lon } : null), [origin])
 
@@ -36,7 +42,15 @@ export function ExplorePage() {
       <aside className="panel explore-panel" aria-label="Airport routes">
         <AirportSearch onSelect={(a) => select(airportCode(a))} />
         {code === null ? (
-          <p className="muted">Search for an airport to see where you can fly from it.</p>
+          <>
+            <p className="muted">Search for an airport to see where you can fly from it.</p>
+            {network.data && (
+              <p className="muted">
+                The globe shows the {network.data.items.length} busiest airports, sized by routes. Click one to select
+                it.
+              </p>
+            )}
+          </>
         ) : routes.isPending ? (
           <Loading label="Loading routes…" />
         ) : routes.isError ? (

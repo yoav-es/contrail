@@ -2,7 +2,17 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { failingFetch, providersAt } from '../test/render'
 import { ApiError } from './errors'
-import { useAirlines, useAirport, useAirportRoutes, useAirportSearch } from './hooks'
+import {
+  useAirlines,
+  useAirport,
+  useAirportRoutes,
+  useAirportSearch,
+  useConnections,
+  useCountryStats,
+  useDistanceHistogram,
+  useNetwork,
+  useTopAirports,
+} from './hooks'
 
 describe('API hooks (against the fixture mock)', () => {
   it('useAirport loads detail and stats', async () => {
@@ -78,5 +88,38 @@ describe('API hooks (against the fixture mock)', () => {
     const { result } = renderHook(() => useAirport('TLV'), { wrapper: providersAt() })
     await waitFor(() => expect(result.current.isError).toBe(true))
     expect((result.current.error as ApiError).problem?.detail).toBe('database unavailable')
+  })
+
+  it('useConnections sends the options and stays idle without airports', async () => {
+    const idle = renderHook(() => useConnections(null), { wrapper: providersAt() })
+    expect(idle.result.current.fetchStatus).toBe('idle')
+    const { result } = renderHook(() => useConnections({ from: 'TLV', to: 'JFK', max_stops: 0 }), {
+      wrapper: providersAt(),
+    })
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(result.current.data?.items).toHaveLength(1)
+    expect(result.current.data?.direct_distance_km).toBe(9136.9)
+  })
+
+  it('useConnections surfaces a 400 as ApiError', async () => {
+    const { result } = renderHook(() => useConnections({ from: 'TLV', to: 'LLBG' }), { wrapper: providersAt() })
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(result.current.error).toBeInstanceOf(ApiError)
+    expect((result.current.error as ApiError).status).toBe(400)
+  })
+
+  it('the stats hooks pass by, limit and bucket_km', async () => {
+    const top = renderHook(() => useTopAirports('destinations', 3), { wrapper: providersAt() })
+    const hist = renderHook(() => useDistanceHistogram(1000), { wrapper: providersAt() })
+    const countries = renderHook(() => useCountryStats('airlines'), { wrapper: providersAt() })
+    const network = renderHook(() => useNetwork(), { wrapper: providersAt() })
+    await waitFor(() => expect(top.result.current.isSuccess).toBe(true))
+    await waitFor(() => expect(hist.result.current.isSuccess).toBe(true))
+    await waitFor(() => expect(countries.result.current.isSuccess).toBe(true))
+    await waitFor(() => expect(network.result.current.isSuccess).toBe(true))
+    expect(top.result.current.data?.items.map((i) => i.airport.iata)).toEqual(['TLV', 'FRA', 'LHR'])
+    expect(hist.result.current.data?.bucket_km).toBe(1000)
+    expect(countries.result.current.data?.items.map((i) => i.country.code)).toEqual(['IL', 'AE', 'DE', 'GB'])
+    expect(network.result.current.data?.items[0].routes).toBe(18)
   })
 })

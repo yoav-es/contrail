@@ -7,10 +7,14 @@ import { ErrorState } from './States'
 
 interface Props {
   onSelect: (airport: AirportSummary) => void
+  /** Accessible name of the input; give each search on a page its own. */
+  label?: string
+  /** Show the label above the input instead of hiding it. */
+  showLabel?: boolean
 }
 
 /** Search box for airports: type a code, name or city, pick a result. */
-export function AirportSearch({ onSelect }: Props) {
+export function AirportSearch({ onSelect, label = 'Search airports', showLabel = false }: Props) {
   const [text, setText] = useState('')
   const q = useDebouncedValue(text, 250) // don't send a request per keystroke
   const search = useAirportSearch(q)
@@ -20,8 +24,8 @@ export function AirportSearch({ onSelect }: Props) {
 
   return (
     <div className="search">
-      <label htmlFor={inputId} className="visually-hidden">
-        Search airports
+      <label htmlFor={inputId} className={showLabel ? 'search-label' : 'visually-hidden'}>
+        {label}
       </label>
       <input
         id={inputId}

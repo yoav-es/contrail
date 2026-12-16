@@ -504,3 +504,135 @@ a:hover {
     grid-column: 1 / -1;
   }
 }
+
+/* ---- Charts (Recharts SVG; colours in components/charts/theme.ts) ---- */
+
+.chart {
+  position: relative;
+  width: 100%;
+  margin-top: 0.75rem;
+  overflow: hidden;
+}
+.chart .recharts-surface:focus {
+  outline: none;
+}
+.chart-tooltip {
+  padding: 0.4rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: rgba(11, 18, 32, 0.95);
+  font-size: 0.8rem;
+  color: var(--text);
+}
+.chart-data {
+  margin-top: 0.5rem;
+}
+.chart-data summary {
+  width: fit-content;
+  color: var(--muted);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.chart-data table {
+  margin-top: 0.5rem;
+  border: 1px solid var(--border);
+}
+.stats + .chart {
+  margin-top: 1rem;
+}
+
+/* ---- Connections ---- */
+
+.connections-title {
+  font-size: 1.25rem;
+}
+.connections-form {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+.search-label {
+  display: block;
+  margin-bottom: 0.25rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.picked {
+  margin: 0.35rem 0 0;
+  font-size: 0.85rem;
+}
+.connections-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+}
+.checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+}
+.checkbox input {
+  accent-color: var(--accent);
+}
+.button-small {
+  justify-self: start;
+  padding: 0.25rem 0.8rem;
+  font-size: 0.85rem;
+}
+.note {
+  margin: 1rem 0;
+  padding: 0.6rem 0.8rem;
+  border-left: 3px solid var(--accent-2);
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-size: 0.85rem;
+}
+.itinerary-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.itinerary-list > li {
+  margin-bottom: 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.itinerary {
+  display: grid;
+  width: 100%;
+  gap: 0.15rem;
+  padding: 0.55rem 0.7rem;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.itinerary:hover {
+  background: var(--surface-2);
+}
+.itinerary[aria-pressed='true'] {
+  background: var(--surface-2);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.itinerary-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.itinerary-meta {
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+.leg-list {
+  margin: 0;
+  padding: 0.25rem 0.7rem 0.6rem 1.4rem;
+  font-size: 0.85rem;
+}
+.leg-list > li {
+  margin-top: 0.35rem;
+}
