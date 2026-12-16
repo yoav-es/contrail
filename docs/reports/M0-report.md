@@ -2,7 +2,7 @@
 
 **Branch:** `feat/m0-skeleton`
 **Built by:** the lead alone (wave 0, no agents)
-**Status:** done locally, not committed yet
+**Status:** done; PR open
 
 ## What was done
 - Created a monorepo with `backend/` (Go), `web/` (React + TypeScript), `api/openapi.yaml` and `docs/`.
@@ -14,7 +14,7 @@
 - **Database:** the first goose migration enables `postgis` and `pg_trgm`. The migration files are embedded in the binary.
 - **Web:** a Vite + React + TypeScript placeholder that shows the API status. nginx serves it and proxies `/api`.
 - **Docker Compose:** db → migrate → api → web, all ports bound to localhost.
-- **CI (GitHub Actions):** gofmt, `go vet`, golangci-lint, `go test -race`, web lint and build, and the Docker image builds.
+- **CI (GitHub Actions):** gitleaks secret scan, gofmt, `go vet`, golangci-lint, `go test -race`, web lint and build, and the Docker image builds.
 - **Docs:** README, CHANGELOG (Unreleased), the [M0 module explainer](../modules/M0-skeleton.md), and this report.
 
 ## Verified
