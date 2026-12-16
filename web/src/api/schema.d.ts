@@ -196,6 +196,98 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Itineraries from one airport to another, with up to two stops.
+         * @description Paths through the route network, shortest total distance first.
+         *     Route data has no schedules or prices, so these are possible paths,
+         *     not bookable flights. Each leg lists every airline that flies it;
+         *     with `same_airline=true`, one airline must fly every leg, and each
+         *     leg lists only the airlines that fly all of them.
+         */
+        get: operations["listConnections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stats/airports/top": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The busiest airports, for a bar chart. */
+        get: operations["listTopAirports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stats/routes/distance-histogram": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How many routes fall into each distance band. */
+        get: operations["getDistanceHistogram"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stats/countries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Airports, routes and airlines per country, for a bar chart. */
+        get: operations["listCountryStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stats/network": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The busiest airports as points for the globe overview. */
+        get: operations["getNetworkOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -326,6 +418,58 @@ export interface components {
             stops: number;
             equipment: string[];
         };
+        Itinerary: {
+            /** @description Connecting airports (legs - 1). */
+            stops: number;
+            total_distance_km: number;
+            /** @description total_distance_km / direct_distance_km, rounded to 3 decimals. 1.0 for a direct route. */
+            detour_factor: number;
+            legs: components["schemas"]["Leg"][];
+        };
+        Leg: {
+            src: components["schemas"]["AirportSummary"];
+            dst: components["schemas"]["AirportSummary"];
+            distance_km: number;
+            airlines: {
+                /** Format: int64 */
+                id: number;
+                name: string;
+                iata: string | null;
+                codeshare: boolean;
+                /** @description Stops within this route itself (rare in the data). */
+                stops: number;
+            }[];
+        };
+        TopAirport: {
+            airport: components["schemas"]["AirportSummary"];
+            /** @description Route rows leaving (= Airport.stats.routes_out). */
+            routes: number;
+            destinations: number;
+            airlines: number;
+        };
+        DistanceBucket: {
+            /** @description Inclusive. */
+            from_km: number;
+            /** @description Exclusive. */
+            to_km: number;
+            routes: number;
+        };
+        CountryStats: {
+            country: components["schemas"]["Country"];
+            /** @description Airports located in the country. */
+            airports: number;
+            /** @description Route rows leaving the country's airports. */
+            routes: number;
+            /** @description Airlines registered in the country. */
+            airlines: number;
+        };
+        NetworkAirport: {
+            airport: components["schemas"]["AirportSummary"];
+            /** @description Route rows leaving plus arriving. */
+            routes: number;
+            /** @description Distinct airports it has a route to. */
+            destinations: number;
+        };
     };
     responses: {
         /** @description Error */
@@ -336,6 +480,15 @@ export interface components {
             content: {
                 "application/problem+json": components["schemas"]["Problem"];
             };
+        };
+        /** @description The client's copy (sent as If-None-Match) is still current. No body. */
+        NotModified: {
+            headers: {
+                ETag?: string;
+                "Cache-Control"?: string;
+                [name: string]: unknown;
+            };
+            content?: never;
         };
     };
     parameters: {
@@ -413,6 +566,7 @@ export interface operations {
                     };
                 };
             };
+            304: components["responses"]["NotModified"];
         };
     };
     listAirports: {
@@ -448,6 +602,7 @@ export interface operations {
                     };
                 };
             };
+            304: components["responses"]["NotModified"];
             400: components["responses"]["Problem"];
         };
     };
@@ -477,6 +632,7 @@ export interface operations {
                     };
                 };
             };
+            304: components["responses"]["NotModified"];
             400: components["responses"]["Problem"];
         };
     };
@@ -501,6 +657,7 @@ export interface operations {
                     "application/json": components["schemas"]["Airport"];
                 };
             };
+            304: components["responses"]["NotModified"];
             404: components["responses"]["Problem"];
         };
     };
@@ -531,6 +688,7 @@ export interface operations {
                     };
                 };
             };
+            304: components["responses"]["NotModified"];
             400: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
         };
@@ -564,6 +722,7 @@ export interface operations {
                     };
                 };
             };
+            304: components["responses"]["NotModified"];
             400: components["responses"]["Problem"];
         };
     };
@@ -587,6 +746,7 @@ export interface operations {
                     "application/json": components["schemas"]["Airline"];
                 };
             };
+            304: components["responses"]["NotModified"];
             400: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
         };
@@ -614,8 +774,169 @@ export interface operations {
                     };
                 };
             };
+            304: components["responses"]["NotModified"];
             400: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+        };
+    };
+    listConnections: {
+        parameters: {
+            query: {
+                /** @description Origin, IATA or ident/ICAO. Case-insensitive. */
+                from: string;
+                /** @description Destination, same format as `from`. Must differ from it. */
+                to: string;
+                /** @description Connecting airports allowed, 0 (direct only) to 2. */
+                max_stops?: number;
+                /** @description Drop itineraries longer than this many times the direct great-circle distance. */
+                max_detour?: number;
+                /** @description Only itineraries that one airline flies end to end. */
+                same_airline?: boolean;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Itineraries (not paginated; bounded by limit) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        from: components["schemas"]["AirportSummary"];
+                        to: components["schemas"]["AirportSummary"];
+                        /** @description Great-circle distance from `from` to `to`. */
+                        direct_distance_km: number;
+                        items: components["schemas"]["Itinerary"][];
+                    };
+                };
+            };
+            304: components["responses"]["NotModified"];
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    listTopAirports: {
+        parameters: {
+            query?: {
+                /** @description Ranking measure. Same definitions as `Airport.stats`. */
+                by?: "routes" | "destinations" | "airlines";
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Airports, highest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        by: "routes" | "destinations" | "airlines";
+                        items: components["schemas"]["TopAirport"][];
+                    };
+                };
+            };
+            304: components["responses"]["NotModified"];
+            400: components["responses"]["Problem"];
+        };
+    };
+    getDistanceHistogram: {
+        parameters: {
+            query?: {
+                /** @description Width of each band. */
+                bucket_km?: 250 | 500 | 1000 | 2000;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Histogram */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        bucket_km: number;
+                        summary: {
+                            routes: number;
+                            median_km: number | null;
+                            p90_km: number | null;
+                            max_km: number | null;
+                        };
+                        items: components["schemas"]["DistanceBucket"][];
+                    };
+                };
+            };
+            304: components["responses"]["NotModified"];
+            400: components["responses"]["Problem"];
+        };
+    };
+    listCountryStats: {
+        parameters: {
+            query?: {
+                by?: "routes" | "airports" | "airlines";
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Countries, highest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        by: "routes" | "airports" | "airlines";
+                        items: components["schemas"]["CountryStats"][];
+                    };
+                };
+            };
+            304: components["responses"]["NotModified"];
+            400: components["responses"]["Problem"];
+        };
+    };
+    getNetworkOverview: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Airports with at least one route, busiest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["NetworkAirport"][];
+                    };
+                };
+            };
+            304: components["responses"]["NotModified"];
+            400: components["responses"]["Problem"];
         };
     };
 }

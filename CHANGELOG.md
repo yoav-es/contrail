@@ -39,6 +39,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   check with a fallback notice), airport and airline pages with sortable tables,
   airline search with filters and "Load more" paging, data attribution.
 
+- Wave 2 contracts (M4): `/connections` and `/stats/*` in the OpenAPI spec,
+  ETag and `304 Not Modified` on every data endpoint, and behaviour specs
+  for connections, stats with the data cache, and observability.
+
 ### Changed
 - Secret scanning runs the gitleaks CLI over the full history instead of the
   gitleaks GitHub Action.

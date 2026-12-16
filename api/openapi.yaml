@@ -13,6 +13,11 @@ info:
     - Lists that can be large are paginated with an opaque `cursor`:
       pass the `next_cursor` of one page to get the next; `null` means the end.
     - Unknown query parameters are ignored; invalid values give `400`.
+    - Caching: every data endpoint (all but the health probes) sends an
+      `ETag` and `Cache-Control: public, max-age=300`. The ETag changes
+      only when new data is imported (or the API is upgraded), so a client
+      that sends `If-None-Match` with the last ETag gets `304 Not Modified`
+      with no body.
 
     Data: airports and countries from OurAirports (public domain);
     airlines, routes and aircraft from OpenFlights (ODbL). Route data is
@@ -35,6 +40,10 @@ tags:
     description: Airline search, detail and route networks.
   - name: reference
     description: Small lookup lists such as countries.
+  - name: connections
+    description: Itineraries between two airports with up to two stops.
+  - name: stats
+    description: Aggregates over the whole network, for charts and the globe overview.
 
 paths:
   /healthz:
@@ -68,6 +77,7 @@ paths:
       operationId: listCountries
       tags: [reference]
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
           description: Countries
           content:
@@ -114,6 +124,7 @@ paths:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Cursor"
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
           description: A page of airports
           content:
@@ -156,6 +167,7 @@ paths:
           in: query
           schema: { type: integer, minimum: 1, maximum: 200, default: 20 }
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
           description: Nearby airports (not paginated; bounded by limit)
           content:
@@ -177,6 +189,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/AirportCode"
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
           description: Airport detail
           content:
@@ -201,6 +214,7 @@ paths:
           description: "`out`: routes leaving the airport (default). `in`: routes arriving."
           schema: { type: string, enum: [out, in], default: out }
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
           description: Destinations
           content:
@@ -238,6 +252,7 @@ paths:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Cursor"
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
           description: A page of airlines
           content:
@@ -261,6 +276,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/AirlineId"
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
           description: Airline detail
           content:
@@ -278,6 +294,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/AirlineId"
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
           description: Network
           content:
@@ -292,6 +309,177 @@ paths:
                     items: { $ref: "#/components/schemas/Route" }
         "400": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+
+  /connections:
+    get:
+      summary: Itineraries from one airport to another, with up to two stops.
+      description: |
+        Paths through the route network, shortest total distance first.
+        Route data has no schedules or prices, so these are possible paths,
+        not bookable flights. Each leg lists every airline that flies it;
+        with `same_airline=true`, one airline must fly every leg, and each
+        leg lists only the airlines that fly all of them.
+      operationId: listConnections
+      tags: [connections]
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: Origin, IATA or ident/ICAO. Case-insensitive.
+          schema: { type: string, minLength: 3, maxLength: 10, pattern: "^[A-Za-z0-9-]+$" }
+        - name: to
+          in: query
+          required: true
+          description: Destination, same format as `from`. Must differ from it.
+          schema: { type: string, minLength: 3, maxLength: 10, pattern: "^[A-Za-z0-9-]+$" }
+        - name: max_stops
+          in: query
+          description: Connecting airports allowed, 0 (direct only) to 2.
+          schema: { type: integer, minimum: 0, maximum: 2, default: 1 }
+        - name: max_detour
+          in: query
+          description: Drop itineraries longer than this many times the direct great-circle distance.
+          schema: { type: number, minimum: 1, maximum: 3, default: 1.5 }
+        - name: same_airline
+          in: query
+          description: Only itineraries that one airline flies end to end.
+          schema: { type: boolean, default: false }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200":
+          description: Itineraries (not paginated; bounded by limit)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [from, to, direct_distance_km, items]
+                properties:
+                  from: { $ref: "#/components/schemas/AirportSummary" }
+                  to: { $ref: "#/components/schemas/AirportSummary" }
+                  direct_distance_km: { type: number, minimum: 0, description: "Great-circle distance from `from` to `to`." }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Itinerary" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /stats/airports/top:
+    get:
+      summary: The busiest airports, for a bar chart.
+      operationId: listTopAirports
+      tags: [stats]
+      parameters:
+        - name: by
+          in: query
+          description: Ranking measure. Same definitions as `Airport.stats`.
+          schema: { type: string, enum: [routes, destinations, airlines], default: routes }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200":
+          description: Airports, highest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [by, items]
+                properties:
+                  by: { type: string, enum: [routes, destinations, airlines] }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/TopAirport" }
+        "400": { $ref: "#/components/responses/Problem" }
+
+  /stats/routes/distance-histogram:
+    get:
+      summary: How many routes fall into each distance band.
+      operationId: getDistanceHistogram
+      tags: [stats]
+      parameters:
+        - name: bucket_km
+          in: query
+          description: Width of each band.
+          schema: { type: integer, enum: [250, 500, 1000, 2000], default: 500 }
+      responses:
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200":
+          description: Histogram
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [bucket_km, summary, items]
+                properties:
+                  bucket_km: { type: integer }
+                  summary:
+                    type: object
+                    required: [routes, median_km, p90_km, max_km]
+                    properties:
+                      routes: { type: integer, minimum: 0 }
+                      median_km: { type: [number, "null"], minimum: 0 }
+                      p90_km: { type: [number, "null"], minimum: 0 }
+                      max_km: { type: [number, "null"], minimum: 0 }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/DistanceBucket" }
+        "400": { $ref: "#/components/responses/Problem" }
+
+  /stats/countries:
+    get:
+      summary: Airports, routes and airlines per country, for a bar chart.
+      operationId: listCountryStats
+      tags: [stats]
+      parameters:
+        - name: by
+          in: query
+          schema: { type: string, enum: [routes, airports, airlines], default: routes }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 250, default: 20 }
+      responses:
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200":
+          description: Countries, highest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [by, items]
+                properties:
+                  by: { type: string, enum: [routes, airports, airlines] }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/CountryStats" }
+        "400": { $ref: "#/components/responses/Problem" }
+
+  /stats/network:
+    get:
+      summary: The busiest airports as points for the globe overview.
+      operationId: getNetworkOverview
+      tags: [stats]
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 2000, default: 500 }
+      responses:
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200":
+          description: Airports with at least one route, busiest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/NetworkAirport" }
+        "400": { $ref: "#/components/responses/Problem" }
 
 components:
   parameters:
@@ -478,9 +666,86 @@ components:
           type: array
           items: { type: string }
 
+    Itinerary:
+      type: object
+      required: [stops, total_distance_km, detour_factor, legs]
+      properties:
+        stops: { type: integer, minimum: 0, maximum: 2, description: "Connecting airports (legs - 1)." }
+        total_distance_km: { type: number, minimum: 0 }
+        detour_factor:
+          type: number
+          minimum: 1
+          description: total_distance_km / direct_distance_km, rounded to 3 decimals. 1.0 for a direct route.
+        legs:
+          type: array
+          minItems: 1
+          maxItems: 3
+          items: { $ref: "#/components/schemas/Leg" }
+
+    Leg:
+      type: object
+      required: [src, dst, distance_km, airlines]
+      properties:
+        src: { $ref: "#/components/schemas/AirportSummary" }
+        dst: { $ref: "#/components/schemas/AirportSummary" }
+        distance_km: { type: number, minimum: 0 }
+        airlines:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [id, name, iata, codeshare, stops]
+            properties:
+              id: { type: integer, format: int64 }
+              name: { type: string }
+              iata: { type: [string, "null"] }
+              codeshare: { type: boolean }
+              stops: { type: integer, minimum: 0, description: "Stops within this route itself (rare in the data)." }
+
+    TopAirport:
+      type: object
+      required: [airport, routes, destinations, airlines]
+      properties:
+        airport: { $ref: "#/components/schemas/AirportSummary" }
+        routes: { type: integer, minimum: 0, description: "Route rows leaving (= Airport.stats.routes_out)." }
+        destinations: { type: integer, minimum: 0 }
+        airlines: { type: integer, minimum: 0 }
+
+    DistanceBucket:
+      type: object
+      required: [from_km, to_km, routes]
+      properties:
+        from_km: { type: integer, minimum: 0, description: "Inclusive." }
+        to_km: { type: integer, minimum: 0, description: "Exclusive." }
+        routes: { type: integer, minimum: 0 }
+
+    CountryStats:
+      type: object
+      required: [country, airports, routes, airlines]
+      properties:
+        country: { $ref: "#/components/schemas/Country" }
+        airports: { type: integer, minimum: 0, description: "Airports located in the country." }
+        routes: { type: integer, minimum: 0, description: "Route rows leaving the country's airports." }
+        airlines: { type: integer, minimum: 0, description: "Airlines registered in the country." }
+
+    NetworkAirport:
+      type: object
+      required: [airport, routes, destinations]
+      properties:
+        airport: { $ref: "#/components/schemas/AirportSummary" }
+        routes: { type: integer, minimum: 1, description: "Route rows leaving plus arriving." }
+        destinations: { type: integer, minimum: 0, description: "Distinct airports it has a route to." }
+
   responses:
     Problem:
       description: Error
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
+    NotModified:
+      description: The client's copy (sent as If-None-Match) is still current. No body.
+      headers:
+        ETag:
+          schema: { type: string, examples: ['"d42-b1f3c9a"'] }
+        Cache-Control:
+          schema: { type: string, examples: ["public, max-age=300"] }
