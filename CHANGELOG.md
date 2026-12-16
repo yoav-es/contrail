@@ -36,7 +36,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
   opaque keyset cursors and problem+json errors.
 
 - Web frontend: Explore page with a lazy, lightweight 3D globe (WebGL
-  check and on/off toggle), airport and airline pages with sortable tables,
+  check with a fallback notice), airport and airline pages with sortable tables,
   airline search with filters and "Load more" paging, data attribution.
 
 ### Changed

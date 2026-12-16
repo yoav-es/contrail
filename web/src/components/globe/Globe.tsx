@@ -1,5 +1,4 @@
 import { lazy, Suspense, useMemo } from 'react'
-import { setGlobeEnabled, useGlobeEnabled } from '../../lib/globePreference'
 import { useElementSize } from '../../lib/useElementSize'
 import { hasWebGL } from '../../lib/webgl'
 import { capArcs, MAX_ARCS } from './arcs'
@@ -14,12 +13,10 @@ const GlobeView = lazy(() => import('./GlobeView'))
 type Props = Omit<GlobeViewProps, 'width' | 'height'> & { className?: string; maxArcs?: number }
 
 /**
- * A globe that fills its container, or a notice when it can't or shouldn't
- * be drawn: no WebGL in this browser, or the user switched it off. The
- * chunk is not even downloaded in those cases.
+ * A globe that fills its container, or a notice when this browser has no
+ * WebGL. In that case the globe chunk is not even downloaded.
  */
 export function Globe({ className, maxArcs = MAX_ARCS, data, ...props }: Props) {
-  const enabled = useGlobeEnabled()
   const webgl = hasWebGL()
   const [ref, size] = useElementSize<HTMLDivElement>()
   const capped = useMemo(() => capArcs(data, maxArcs), [data, maxArcs])
@@ -31,16 +28,6 @@ export function Globe({ className, maxArcs = MAX_ARCS, data, ...props }: Props) 
           The 3D globe needs WebGL, which this browser has turned off or doesn't support (often because hardware
           acceleration is disabled). Everything else on this page still works.
         </p>
-      </div>
-    )
-  }
-  if (!enabled) {
-    return (
-      <div className={`${styles.frame} ${styles.off} ${className ?? ''}`} role="note">
-        <p>The globe is off.</p>
-        <button type="button" className="button" onClick={() => setGlobeEnabled(true)}>
-          Turn globe on
-        </button>
       </div>
     )
   }

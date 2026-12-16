@@ -8,8 +8,18 @@ import { createMockFetch } from '../mocks/handlers'
 // renders the data it receives as plain HTML, so tests can check what the
 // globe would draw (and never touch the GPU).
 vi.mock('react-globe.gl', () => ({
-  default: (props: { arcsData?: { id: string; label: string }[]; pointsData?: { id: string }[] }) => (
-    <div data-testid="globe" data-points={props.pointsData?.length ?? 0}>
+  default: (props: {
+    arcsData?: { id: string; label: string }[]
+    pointsData?: { id: string }[]
+    width?: number
+    height?: number
+  }) => (
+    <div
+      data-testid="globe"
+      data-points={props.pointsData?.length ?? 0}
+      data-width={props.width ?? 0}
+      data-height={props.height ?? 0}
+    >
       <ul aria-label="Globe arcs">
         {props.arcsData?.map((arc) => (
           <li key={arc.id} data-label={arc.label}>

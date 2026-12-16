@@ -1,5 +1,4 @@
 import { NavLink, Outlet } from 'react-router'
-import { GlobeToggle } from './GlobeToggle'
 
 /** The frame around every page: header with navigation, content, footer. */
 export function Layout() {
@@ -16,7 +15,6 @@ export function Layout() {
           </NavLink>
           <NavLink to="/airlines">Airlines</NavLink>
         </nav>
-        <GlobeToggle />
       </header>
       <main className="app-main">
         <Outlet />

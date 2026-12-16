@@ -141,24 +141,6 @@ a:hover {
   font-size: 0.8rem;
 }
 
-.globe-toggle {
-  margin-left: auto;
-  font-size: 0.85rem;
-}
-.toggle-switch {
-  padding: 0.3rem 0.8rem;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  cursor: pointer;
-}
-.toggle-switch[aria-pressed='true'] {
-  border-color: var(--accent-2);
-  color: var(--accent-2);
-}
-
 /* ---- Pages ---- */
 
 .page {

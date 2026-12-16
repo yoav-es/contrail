@@ -14,7 +14,6 @@
 - **Globe** (react-globe.gl):
   - lazy-loaded, so three.js isn't in the first download
   - WebGL is detected before loading; without it the globe is skipped with a notice, and everything else works
-  - a "Globe on/off" toggle, remembered between visits
   - light rendering: pixel ratio capped at 1.5, no arc animation, at most 300 arcs ("showing the 300 busiest of N")
   - a bundled 1024×512 Earth texture drawn from Natural Earth outlines, with no CDN
 - **Mocks and tests:** an in-memory fake API built from the fixture, used by the tests and by `npm run dev:mock`. Tests run in Vitest with jsdom, with the globe stubbed.
@@ -41,12 +40,19 @@
 | TanStack Table v9 has a new API | Followed the docs shipped with the package. Number columns sort descending on the first click. |
 | Countries crossing the antimeridian (the 180° line, e.g. Russia and Fiji) drew a stripe across the texture | Unwrap those outlines; covered by a test |
 
+**Found in your visual check**
+
+| Problem | Solution |
+|---|---|
+| Turning the globe off and on left it blank. The same thing happened when a page loaded with the globe off. | The size hook watched only the first container element, so the new one was drawn at 0×0. It now uses a callback ref, which measures each new element. |
+| The on/off switch was only there for the GPU worry, which turned out not to apply to WebGL | Removed the switch. The no-WebGL fallback stays. |
+
 ## Changes from the plan
-- **Added beyond the plan:** WebGL detection, the globe toggle and light rendering, after the GPU discussion. The arc cap also keeps big airline networks readable.
+- **Added beyond the plan:** WebGL detection and light rendering, after the GPU discussion. The arc cap also keeps big airline networks readable.
 - **CI:** the `web` job now runs `npm test`.
 
 ## Open items
-1. **Your visual check** at http://localhost:3000 before merging. This is the first time anyone will see the UI.
+1. **Your visual check:** done. It found the globe toggle bug; the toggle is now removed and the size hook fixed.
 2. **Contract gaps the agent reported:**
    - There's no "all airports with routes" endpoint, so the Explore globe is empty until you pick an airport. A candidate for the wave-2 contract (M4).
    - The mock computes distances with the haversine formula, which can differ from PostGIS by a few km. This only affects mocks.

@@ -111,8 +111,6 @@ Dependencies added: `react-router` 8, `@tanstack/react-query` 5,
   - **WebGL is checked first** (`lib/webgl.ts` tries to create a `webgl2`
     or `webgl` context). Without it, the globe chunk is never downloaded; a
     notice explains why and the panel and tables work as usual.
-  - **A "Globe on/off" switch** in the header, remembered in
-    `localStorage`, runs the app tables-only.
   - **Cheap rendering:** pixel ratio capped at 1.5, no antialiasing, a
     low-power GPU hint, no arc animation, plain lines (not tubes) above 150
     arcs, and merged point meshes above 300 points.
@@ -142,7 +140,7 @@ paginated, so sorting the loaded part would mislead.
 - `npm run dev:mock` runs the UI on the same fake, without a backend.
 - 58 tests: transforms, errors, hooks (paging, filters, errors), each page
   (search, sorting, direction toggle, "Load more", empty and error states),
-  WebGL detection and the globe toggle.
+  WebGL detection and the globe size.
 
 ## Questions to test yourself
 1. The Explore page and the Airport page both call `useAirportRoutes('TLV')`.

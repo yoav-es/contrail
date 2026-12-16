@@ -1,5 +1,4 @@
 import { screen, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import App from '../../App'
 import { detectWebGL } from '../../lib/webgl'
@@ -49,31 +48,18 @@ describe('WebGL detection', () => {
     expect(await screen.findByRole('list', { name: 'Destinations' })).toBeInTheDocument()
     expect(screen.getByRole('note')).toHaveTextContent('The 3D globe needs WebGL')
     expect(screen.queryByTestId('globe')).not.toBeInTheDocument()
-    expect(screen.getByText('Globe unavailable (no WebGL)')).toBeInTheDocument()
   })
 })
 
-describe('Globe on/off toggle', () => {
-  it('turns the globe off and on, and remembers the choice', async () => {
-    const user = userEvent.setup()
-    const { unmount } = renderWithProviders(<App />, '/?airport=TLV')
-    expect(await screen.findByTestId('globe')).toBeInTheDocument()
-
-    const toggle = screen.getByRole('button', { name: 'Globe on' })
-    expect(toggle).toHaveAttribute('aria-pressed', 'true')
-    await user.click(toggle)
-    expect(screen.queryByTestId('globe')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Globe off' })).toHaveAttribute('aria-pressed', 'false')
-    expect(localStorage.getItem('contrail.globe')).toBe('off')
-    // Tables-only mode: the side panel still lists the destinations.
-    expect(await screen.findByRole('list', { name: 'Destinations' })).toBeInTheDocument()
-
-    unmount()
+describe('Globe size', () => {
+  it('draws the globe at the size of its container', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
     renderWithProviders(<App />, '/?airport=TLV')
-    expect(screen.getByRole('button', { name: 'Globe off' })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Turn globe on' }))
-    expect(await screen.findByTestId('globe')).toBeInTheDocument()
-    expect(localStorage.getItem('contrail.globe')).toBe('on')
+
+    const globe = await screen.findByTestId('globe')
+    expect(globe).toHaveAttribute('data-width', '800')
+    expect(globe).toHaveAttribute('data-height', '600')
   })
 })
 
