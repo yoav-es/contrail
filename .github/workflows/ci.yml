@@ -86,6 +86,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build # includes the TypeScript typecheck (tsc -b)
+      - run: npm test
 
   images:
     runs-on: ubuntu-latest
