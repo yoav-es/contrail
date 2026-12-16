@@ -16,8 +16,10 @@ type fakePinger struct{ err error }
 
 func (f fakePinger) Ping(context.Context) error { return f.err }
 
+func discard() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+
 func newTestHandler(p Pinger) http.Handler {
-	return NewHandler(p, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	return NewHandler(p, Services{}, discard())
 }
 
 func TestHealthEndpoints(t *testing.T) {

@@ -12,9 +12,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/yoav-es/contrail/backend/internal/app"
 	"github.com/yoav-es/contrail/backend/internal/config"
 	"github.com/yoav-es/contrail/backend/internal/db"
-	"github.com/yoav-es/contrail/backend/internal/httpapi"
 )
 
 // main only calls run and handles its error. Keeping logic in run() means
@@ -48,7 +48,7 @@ func run() error {
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewHandler(pool, log),
+		Handler:           app.NewHandler(pool, log),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
