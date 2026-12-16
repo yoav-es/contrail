@@ -41,7 +41,7 @@ func TestUpOnRealPostGIS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { _ = db.Close() })
 
 	n, err := Up(ctx, db)
 	if err != nil {

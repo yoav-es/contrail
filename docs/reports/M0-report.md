@@ -26,7 +26,8 @@
 | `npm run lint`, `npm run build` | Pass |
 | `docker compose up` from an empty volume | All services up; `healthz` → ok, `readyz` → ready, through nginx too |
 | Graceful shutdown (`docker compose stop api`) | Logs "shutting down", exit code 0 |
-| golangci-lint, `-race` | **Not run locally**; the first CI run will cover them (see below) |
+| golangci-lint | Pass locally (after the fix below) and in CI |
+| `-race` | CI only (Linux) |
 
 ## Problems and solutions
 | Problem | Solution |
@@ -34,6 +35,7 @@
 | Go was not installed | You installed Go 1.27.5 with `winget install GoLang.Go` |
 | Docker Desktop was not running | You started it |
 | `migrate` failed with "connection refused" on the first `compose up` | On first startup, the PostGIS image runs a temporary Postgres that only listens on an internal socket, and the health check passed against it. The health check now uses `pg_isready -h 127.0.0.1` (TCP), so it only passes once the real server is up. Verified from an empty volume. |
+| First CI run: golangci-lint (`errcheck`) failed on two `defer db.Close()` calls that ignored the returned error | Discard the error explicitly with `defer func() { _ = db.Close() }()`, and `t.Cleanup` in the test. golangci-lint is now installed locally (`go install`) and runs before every push. |
 | `-race` needs a C compiler (cgo) and doesn't run on this Windows setup | It runs in CI on Linux instead. Locally we use `go test ./...`. |
 
 ## Changes from the plan
