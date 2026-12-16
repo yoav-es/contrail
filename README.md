@@ -38,6 +38,7 @@ npm run dev                 # http://localhost:5173, proxies /api to :8080
 | `api/openapi.yaml` | API contract |
 | `docs/PLAN.md` | Architecture and milestones |
 | `docs/modules/` | One short explainer per module |
+| `CONTRIBUTING.md` | Commit, PR and release rules |
 
 ## Data and attribution
 
