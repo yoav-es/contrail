@@ -1,0 +1,8 @@
+-1,"Unknown",\N,"-","N/A",\N,\N,"Y"
+1,"El Al Israel Airlines",\N,"LY","ELY","ELAL","Israel","Y"
+2,"British Airways",\N,"ba","BAW","SPEEDBIRD"," united kingdom ","Y"
+3,"Atlantis Air","-","AA","N/A","","Atlantis","N"
+4,"Dummy Air One",\N,"DD","DU1",\N,"France","N"
+5,"Dummy Air Two",\N,"DD","DU2",\N,"France","n"
+6,"Bad Codes Air","N/A","ABC","XY","","Israel","Y"
+x,"Bad Id Air",\N,"BI","BID",\N,"Israel","Y"
