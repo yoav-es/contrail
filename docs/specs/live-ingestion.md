@@ -167,7 +167,10 @@ and the process exits 0 within 5 s.
 - **Sizing:**
   - About 2,000 aircraft in the default box × 2,880 polls a day (every 30 s)
     is about 5.8 M position rows a day.
-  - With 48 h retention, that's about 1–1.5 GB on disk.
+  - At about 200 B a row with indexes (measured in M5), that's about
+    1.2 GB a day. With 48 h retention and daily partitions, 2.3–3.5 GB sit
+    on disk (up to nearly 3 days just before a drop). The first estimate of
+    1–1.5 GB was low. `LIVE_POLL_INTERVAL=60s` halves it.
   - Real trackers tier their storage (hot, downsampled, cold); this project
     keeps only the hot tier.
 

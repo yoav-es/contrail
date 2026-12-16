@@ -11,6 +11,21 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `aircraft` table and day-partitioned `positions`; `/live/status` and
   `/live/aircraft` in the OpenAPI spec; behaviour spec for the simulator,
   the poller, retention and poller metrics.
+- Live ingestion (M5): the `replay` simulator, a deterministic fleet on the
+  real route network; `cmd/poller` (single instance via an advisory lock)
+  writing each snapshot in one transaction, with adaptive pacing, backoff,
+  daily `positions` partitions, 48 h retention and Prometheus metrics on
+  `:9092`. New `LIVE_*` and `POLLER_METRICS_ADDR` settings.
+- `GET /api/v1/live/status` and `GET /api/v1/live/aircraft`, uncached
+  (`Cache-Control: no-store`).
+- Compose `poller` service, a Prometheus `poller` scrape job and a
+  "Live ingestion" Grafana dashboard; `/live/aircraft` in the k6 mix.
+- M5 module explainer and report.
+
+### Fixed
+- Query strings that Go cannot parse (for example `bbox=1;2;3;4`) are now
+  rejected with 400 on every endpoint, instead of having the bad pair
+  silently dropped.
 
 ## [0.1.0] - 2026-12-16
 
