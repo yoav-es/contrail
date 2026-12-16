@@ -1,0 +1,40 @@
+:root {
+  --bg: #0b1220;
+  --text: #c9d4e5;
+  --heading: #f2f6fc;
+  --ok: #4ade80;
+  --bad: #f87171;
+  --muted: #7d8aa3;
+  font: 16px/1.5 system-ui, 'Segoe UI', Roboto, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+
+body {
+  margin: 0;
+}
+
+.shell {
+  max-width: 40rem;
+  margin: 15vh auto;
+  padding: 0 1.5rem;
+}
+
+h1 {
+  color: var(--heading);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.status {
+  font-family: ui-monospace, Consolas, monospace;
+}
+.status-checking {
+  color: var(--muted);
+}
+.status-ready {
+  color: var(--ok);
+}
+.status-unavailable {
+  color: var(--bad);
+}
