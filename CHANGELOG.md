@@ -11,5 +11,6 @@ and the project uses [Semantic Versioning](https://semver.org/).
   Docker Compose with PostgreSQL + PostGIS.
 - Health endpoints `GET /api/v1/healthz` and `GET /api/v1/readyz`.
 - First migration enabling the `postgis` and `pg_trgm` extensions (goose).
-- CI workflow: Go vet, lint and tests; web lint, typecheck and build; image builds.
+- CI workflow: secret scanning (gitleaks), Go vet, lint and tests; web lint,
+  typecheck and build; image builds.
 - Project plan (`docs/PLAN.md`) and module docs (`docs/modules/`).
