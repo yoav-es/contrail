@@ -55,6 +55,7 @@ type Services struct {
 	Airlines    AirlineService
 	Connections ConnectionService
 	Stats       StatsService
+	Live        LiveService // nil leaves /live/* unrouted (handler tests)
 }
 
 // Page sizes from the spec.

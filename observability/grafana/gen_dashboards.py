@@ -190,6 +190,29 @@ k6 = dashboard(
     "Live results pushed by k6 over OTLP, next to the API's own latency.",
 )
 
+live = dashboard(
+    "contrail-live",
+    "Contrail · Live ingestion",
+    [
+        stat("Staleness", "time() - max(contrail_poller_last_success_timestamp_seconds)", "s",
+             desc="Seconds since the last successful poll. Over 180 s the API reports 'delayed'."),
+        stat("Aircraft (last poll)", "sum(contrail_poller_aircraft)"),
+        stat("Next delay", "max(contrail_poller_next_delay_seconds)", "s", desc="The wait pacing chose last: rises on errors and rate limits."),
+        stat("Lock held", "max(contrail_poller_lock_held)", desc="1 = this poller holds the advisory lock (only one may poll)."),
+        ts("Polls by outcome", [(f"sum by (status) (increase(contrail_poller_polls_total[{R}]))", "{{status}}")], stack=True),
+        ts("Poll duration (fetch + write)", quantiles("contrail_poller_poll_duration_seconds", "source"), "s"),
+        ts("Rows written / s", [(f"sum by (table) (rate(contrail_poller_rows_written_total[{R}]))", "{{table}}")], "rowsps"),
+        ts("Dropped states / s", [(f"sum by (reason) (rate(contrail_poller_states_dropped_total[{R}]))", "{{reason}}")], "ops",
+           desc="States not stored: invalid (bad address or coordinates) or no_partition (no partition for their day)."),
+        ts("Aircraft per poll", [("sum by (source) (contrail_poller_aircraft)", "{{source}}")]),
+        ts("Partitions", [("max(contrail_poller_partitions)", "positions partitions")],
+           desc="Should stay at retention days + 2 (today and tomorrow are created ahead)."),
+        ts("Credits remaining (real sources, M6)", [("sum by (source) (contrail_poller_credits_remaining)", "{{source}}")], w=24),
+    ],
+    "The live-ingestion poller: health, pacing, write volume and retention.",
+    time_from="now-1h",
+)
+
 OUT.mkdir(exist_ok=True)
 for name, d in {
     "api-overview": api_overview,
@@ -197,6 +220,7 @@ for name, d in {
     "db-pool": db_pool,
     "go-runtime": go_runtime,
     "k6-load-test": k6,
+    "live-ingestion": live,
 }.items():
     (OUT / f"{name}.json").write_text(json.dumps(d, indent=2) + "\n", encoding="utf-8", newline="\n")
     print("wrote", name)

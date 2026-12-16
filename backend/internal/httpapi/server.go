@@ -89,6 +89,13 @@ func NewHandler(db Pinger, svc Services, log *slog.Logger, opts ...Option) http.
 	data("GET /api/v1/stats/countries", listCountryStats(svc.Stats))
 	data("GET /api/v1/stats/network", getNetwork(svc.Stats))
 
+	// Live endpoints: never conditional, never cached. They still pass
+	// through the metrics middleware below like every route.
+	if svc.Live != nil {
+		mux.Handle("GET /api/v1/live/status", noStore(serve(log, getLiveStatus(svc.Live))))
+		mux.Handle("GET /api/v1/live/aircraft", noStore(serve(log, listLiveAircraft(svc.Live))))
+	}
+
 	// Unknown paths: problem+json 404 instead of the mux's plain-text one.
 	// It is "GET /", not "/", so a POST to a known path still gets 405.
 	mux.HandleFunc("GET /", serve(log, notFound))

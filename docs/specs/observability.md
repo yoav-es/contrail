@@ -85,12 +85,13 @@ registered too.
   The `k6` service sits in the `observability` profile, and with `-o opentelemetry` results
   stream to Prometheus.
 - **Mix per iteration** (a weighted random choice, then a 1 s think time):
-  - 30%: airport routes for a random hub
+  - 25%: airport routes for a random hub
   - 15%: airport search (`q` from a fixed word list)
   - 10%: airport detail
   - 10%: an airline's routes
   - 15%: `/stats/*` (one of the four)
-  - 20%: `/connections` between random hub pairs (`max_stops` 1 or 2)
+  - 15%: `/connections` between random hub pairs (`max_stops` 1 or 2)
+  - 10%: `/live/aircraft` for one of four map views (added in M5)
 - **Scenarios** (k6 `stages`):
   - **baseline:** ramp to 50 VUs and hold
   - **stress:** step up to 400 VUs until p95 > 500 ms or errors > 1%

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 
 	"github.com/yoav-es/contrail/backend/internal/cursor"
 	"github.com/yoav-es/contrail/backend/internal/model"
@@ -18,6 +19,15 @@ type endpoint func(r *http.Request) (any, error)
 // serve adapts an endpoint to an http.HandlerFunc.
 func serve(log *slog.Logger, h endpoint) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// r.URL.Query() silently drops pairs it can't parse, such as any
+		// containing ';' (Go 1.17+ refuses ';' as a separator, to close a
+		// request-smuggling hole). A dropped `bbox=1;2;3;4` would then read
+		// as "no bbox" and succeed. So a query string that doesn't parse
+		// cleanly is rejected up front, for every endpoint.
+		if _, err := url.ParseQuery(r.URL.RawQuery); err != nil {
+			writeError(w, r, log, badParam("query", "malformed query string: %v", err))
+			return
+		}
 		v, err := h(r)
 		if err != nil {
 			writeError(w, r, log, err)

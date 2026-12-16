@@ -14,7 +14,7 @@ import (
 // (go test runs each package in its own source directory).
 const backendRoot = "../.."
 
-// binaries maps a command name ("api", "importer") to the built binary path,
+// binaries maps a command name ("api", "importer", "poller") to the built binary path,
 // or records why it could not be built.
 var binaries = map[string]*binary{}
 
@@ -37,7 +37,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, "e2e: temp dir:", err)
 		os.Exit(1)
 	}
-	for _, name := range []string{"api", "importer"} {
+	for _, name := range []string{"api", "importer", "poller"} {
 		binaries[name] = build(dir, name)
 	}
 
