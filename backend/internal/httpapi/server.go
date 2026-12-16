@@ -8,6 +8,9 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/yoav-es/contrail/backend/internal/httpcache"
+	"github.com/yoav-es/contrail/backend/internal/metrics"
 )
 
 // Pinger is the one thing the health check needs from the database.
@@ -18,30 +21,81 @@ type Pinger interface {
 	Ping(ctx context.Context) error
 }
 
+// Option configures NewHandler. This is the "functional options" pattern:
+// each Option is a function that sets one field of the private options
+// struct, so NewHandler(db, svc, log) keeps working and callers add only
+// what they need, e.g. NewHandler(db, svc, log, WithMetrics(m)).
+type Option func(*options)
+
+type options struct {
+	ready   func(ctx context.Context) error
+	etag    func() (string, bool)
+	metrics *metrics.Metrics
+}
+
+// WithReadiness makes /readyz also wait for ready (for example the first
+// data snapshot). ready should return when it is satisfied or ctx ends.
+func WithReadiness(ready func(ctx context.Context) error) Option {
+	return func(o *options) { o.ready = ready }
+}
+
+// WithETag turns on ETag / Cache-Control / 304 handling on every data
+// endpoint. current returns the ETag, ok=false while there is none yet.
+func WithETag(current func() (etag string, ok bool)) Option {
+	return func(o *options) { o.etag = current }
+}
+
+// WithMetrics records Prometheus metrics for every request.
+func WithMetrics(m *metrics.Metrics) Option {
+	return func(o *options) { o.metrics = m }
+}
+
 // NewHandler wires all routes and middleware into one http.Handler.
-func NewHandler(db Pinger, svc Services, log *slog.Logger) http.Handler {
+func NewHandler(db Pinger, svc Services, log *slog.Logger, opts ...Option) http.Handler {
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
+
 	mux := http.NewServeMux()
+
+	// Data endpoints are conditional: ETag on 200, 304 on a match. The
+	// health probes and the catch-all 404 are not.
+	conditional := func(h http.Handler) http.Handler { return h }
+	if o.etag != nil {
+		conditional = httpcache.Middleware(o.etag, o.metrics.NotModified)
+	}
+	data := func(pattern string, h endpoint) {
+		mux.Handle(pattern, conditional(serve(log, h)))
+	}
 
 	// Go 1.22+ patterns: method and path in one string. When two patterns
 	// match, the more specific wins, so /airports/nearby beats
 	// /airports/{code}, and "GET /" only catches what nothing else does.
 	mux.HandleFunc("GET /api/v1/healthz", handleHealthz)
-	mux.HandleFunc("GET /api/v1/readyz", handleReadyz(db, log))
+	mux.HandleFunc("GET /api/v1/readyz", handleReadyz(db, o.ready, log))
 
-	mux.HandleFunc("GET /api/v1/countries", serve(log, listCountries(svc.Countries)))
-	mux.HandleFunc("GET /api/v1/airports", serve(log, listAirports(svc.Airports)))
-	mux.HandleFunc("GET /api/v1/airports/nearby", serve(log, listAirportsNearby(svc.Airports)))
-	mux.HandleFunc("GET /api/v1/airports/{code}", serve(log, getAirport(svc.Airports)))
-	mux.HandleFunc("GET /api/v1/airports/{code}/routes", serve(log, listAirportRoutes(svc.Airports)))
-	mux.HandleFunc("GET /api/v1/airlines", serve(log, listAirlines(svc.Airlines)))
-	mux.HandleFunc("GET /api/v1/airlines/{id}", serve(log, getAirline(svc.Airlines)))
-	mux.HandleFunc("GET /api/v1/airlines/{id}/routes", serve(log, listAirlineRoutes(svc.Airlines)))
+	data("GET /api/v1/countries", listCountries(svc.Countries))
+	data("GET /api/v1/airports", listAirports(svc.Airports))
+	data("GET /api/v1/airports/nearby", listAirportsNearby(svc.Airports))
+	data("GET /api/v1/airports/{code}", getAirport(svc.Airports))
+	data("GET /api/v1/airports/{code}/routes", listAirportRoutes(svc.Airports))
+	data("GET /api/v1/airlines", listAirlines(svc.Airlines))
+	data("GET /api/v1/airlines/{id}", getAirline(svc.Airlines))
+	data("GET /api/v1/airlines/{id}/routes", listAirlineRoutes(svc.Airlines))
+	data("GET /api/v1/connections", listConnections(svc.Connections))
+	data("GET /api/v1/stats/airports/top", listTopAirports(svc.Stats))
+	data("GET /api/v1/stats/routes/distance-histogram", getDistanceHistogram(svc.Stats))
+	data("GET /api/v1/stats/countries", listCountryStats(svc.Stats))
+	data("GET /api/v1/stats/network", getNetwork(svc.Stats))
 
 	// Unknown paths: problem+json 404 instead of the mux's plain-text one.
 	// It is "GET /", not "/", so a POST to a known path still gets 405.
 	mux.HandleFunc("GET /", serve(log, notFound))
 
-	return recoverPanics(log, logRequests(log, mux))
+	// The metrics middleware is outermost so it sees every request, and
+	// reads the pattern the mux matched after the request is done.
+	return o.metrics.Middleware(recoverPanics(log, logRequests(log, mux)))
 }
 
 // healthz: the process is up. Never touches the database.
@@ -49,9 +103,10 @@ func handleHealthz(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
-// readyz: the process can serve real traffic (database reachable).
+// readyz: the process can serve real traffic (database reachable and, with
+// WithReadiness, the first data snapshot built).
 // Returns a handler (a closure) so it can capture db and log.
-func handleReadyz(db Pinger, log *slog.Logger) http.HandlerFunc {
+func handleReadyz(db Pinger, ready func(context.Context) error, log *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Derive a context with a deadline from the request's context:
 		// if the client disconnects or 2s pass, the ping is cancelled.
@@ -62,6 +117,15 @@ func handleReadyz(db Pinger, log *slog.Logger) http.HandlerFunc {
 			log.WarnContext(ctx, "readiness check failed", "err", err)
 			writeProblem(w, http.StatusServiceUnavailable, "database unreachable")
 			return
+		}
+		// Waiting (up to the 2s deadline) instead of failing at once means a
+		// probe sent just after startup gets 200 as soon as the snapshot is
+		// published, not a 503 a few milliseconds too early.
+		if ready != nil {
+			if err := ready(ctx); err != nil {
+				writeProblem(w, http.StatusServiceUnavailable, "data snapshot not built yet")
+				return
+			}
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
 	}

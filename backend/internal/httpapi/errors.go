@@ -37,8 +37,12 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err er
 		writeProblem(w, http.StatusBadRequest, pe.Error())
 	case errors.Is(err, cursor.ErrInvalid):
 		writeProblem(w, http.StatusBadRequest, "cursor: "+err.Error())
+	case errors.Is(err, model.ErrInvalid):
+		writeProblem(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, model.ErrNotFound):
 		writeProblem(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, model.ErrUnavailable):
+		writeProblem(w, http.StatusServiceUnavailable, "data is loading, try again shortly")
 	case errors.Is(err, context.Canceled) && r.Context().Err() != nil:
 		// The client went away; nobody is left to read a response.
 		log.InfoContext(r.Context(), "request cancelled by client", "path", r.URL.Path)

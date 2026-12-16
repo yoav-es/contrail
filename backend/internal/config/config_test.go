@@ -4,9 +4,20 @@ import (
 	"errors"
 	"log/slog"
 	"testing"
+	"time"
 )
 
+// lookupIn returns a lookup function over a map, like os.LookupEnv.
+func lookupIn(env map[string]string) func(string) (string, bool) {
+	return func(k string) (string, bool) { v, ok := env[k]; return v, ok }
+}
+
 func TestFromEnv(t *testing.T) {
+	defaults := Config{
+		HTTPAddr: ":8080", DatabaseURL: "postgres://x", LogLevel: slog.LevelInfo,
+		MetricsAddr: ":9091", CacheEnabled: true, CacheRefreshInterval: 30 * time.Second,
+		ConnectionsEngine: "memory",
+	}
 	// Table-driven test: one slice of cases, one loop. The Go-standard way.
 	tests := []struct {
 		name    string
@@ -17,12 +28,25 @@ func TestFromEnv(t *testing.T) {
 		{
 			name: "defaults",
 			env:  map[string]string{"DATABASE_URL": "postgres://x"},
-			want: Config{HTTPAddr: ":8080", DatabaseURL: "postgres://x", LogLevel: slog.LevelInfo},
+			want: defaults,
 		},
 		{
 			name: "overrides",
-			env:  map[string]string{"DATABASE_URL": "postgres://x", "HTTP_ADDR": ":9000", "LOG_LEVEL": "DEBUG"},
-			want: Config{HTTPAddr: ":9000", DatabaseURL: "postgres://x", LogLevel: slog.LevelDebug},
+			env: map[string]string{
+				"DATABASE_URL": "postgres://x", "HTTP_ADDR": ":9000", "LOG_LEVEL": "DEBUG",
+				"METRICS_ADDR": ":9999", "CACHE_ENABLED": "false", "CACHE_REFRESH_INTERVAL": "2s",
+				"CONNECTIONS_ENGINE": "sql",
+			},
+			want: Config{
+				HTTPAddr: ":9000", DatabaseURL: "postgres://x", LogLevel: slog.LevelDebug,
+				MetricsAddr: ":9999", CacheEnabled: false, CacheRefreshInterval: 2 * time.Second,
+				ConnectionsEngine: "sql",
+			},
+		},
+		{
+			name: "empty METRICS_ADDR turns metrics off",
+			env:  map[string]string{"DATABASE_URL": "postgres://x", "METRICS_ADDR": ""},
+			want: func() Config { c := defaults; c.MetricsAddr = ""; return c }(),
 		},
 		{
 			name:    "missing database url",
@@ -33,7 +57,7 @@ func TestFromEnv(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := FromEnv(func(k string) string { return tt.env[k] })
+			got, err := FromEnv(lookupIn(tt.env))
 
 			if tt.wantErr != nil {
 				if !errors.Is(err, tt.wantErr) {
@@ -52,9 +76,16 @@ func TestFromEnv(t *testing.T) {
 	}
 }
 
-func TestFromEnvBadLogLevel(t *testing.T) {
-	env := map[string]string{"DATABASE_URL": "postgres://x", "LOG_LEVEL": "loud"}
-	if _, err := FromEnv(func(k string) string { return env[k] }); err == nil {
-		t.Fatal("expected error for invalid LOG_LEVEL")
+func TestFromEnvInvalid(t *testing.T) {
+	for k, v := range map[string]string{
+		"LOG_LEVEL":              "loud",
+		"CACHE_ENABLED":          "maybe",
+		"CACHE_REFRESH_INTERVAL": "soon",
+		"CONNECTIONS_ENGINE":     "graphdb",
+	} {
+		env := map[string]string{"DATABASE_URL": "postgres://x", k: v}
+		if _, err := FromEnv(lookupIn(env)); err == nil {
+			t.Errorf("%s=%q: expected an error", k, v)
+		}
 	}
 }

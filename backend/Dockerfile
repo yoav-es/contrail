@@ -8,8 +8,11 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
+# BUILD_ID ends up in the API's ETags (pass the git commit:
+# --build-arg BUILD_ID=$(git rev-parse --short HEAD)); "dev" by default.
+ARG BUILD_ID=dev
 # CGO_ENABLED=0 gives fully static binaries that run on an empty base image.
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/api ./cmd/api \
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.buildID=${BUILD_ID}" -o /out/api ./cmd/api \
  && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/migrate ./cmd/migrate \
  && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/importer ./cmd/importer
 # The runtime image has no shell to mkdir with, so the importer's data
@@ -22,5 +25,6 @@ FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/api /out/migrate /out/importer /
 COPY --from=build --chown=nonroot:nonroot /out/data /data
 USER nonroot:nonroot
-EXPOSE 8080
+# 8080: the API; 9091: Prometheus metrics (internal only, METRICS_ADDR).
+EXPOSE 8080 9091
 ENTRYPOINT ["/api"]

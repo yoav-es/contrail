@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -15,7 +16,16 @@ import (
 	"github.com/yoav-es/contrail/backend/internal/app"
 	"github.com/yoav-es/contrail/backend/internal/config"
 	"github.com/yoav-es/contrail/backend/internal/db"
+	"github.com/yoav-es/contrail/backend/internal/metrics"
 )
+
+// buildID ends up in every ETag. It is set at build time with
+//
+//	go build -ldflags "-X main.buildID=$(git rev-parse --short HEAD)"
+//
+// (-X overwrites a package-level string variable in the binary); a plain
+// `go run` keeps "dev".
+var buildID = "dev"
 
 // main only calls run and handles its error. Keeping logic in run() means
 // it returns errors like any other function (and deferred cleanups run),
@@ -28,7 +38,7 @@ func main() {
 }
 
 func run() error {
-	cfg, err := config.FromEnv(os.Getenv)
+	cfg, err := config.FromEnv(os.LookupEnv)
 	if err != nil {
 		return err
 	}
@@ -36,7 +46,8 @@ func run() error {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
 
 	// ctx is cancelled when the process gets Ctrl+C or SIGTERM
-	// (what `docker compose stop` sends).
+	// (what `docker compose stop` sends). Everything long-running (the
+	// servers, the cache refresher) stops when it is.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -46,18 +57,48 @@ func run() error {
 	}
 	defer pool.Close()
 
-	srv := &http.Server{
-		Addr:              cfg.HTTPAddr,
-		Handler:           app.NewHandler(pool, log),
-		ReadHeaderTimeout: 5 * time.Second,
+	m := metrics.New()
+	api, err := app.New(pool, log,
+		app.WithCache(cfg.CacheEnabled),
+		app.WithEngine(cfg.ConnectionsEngine),
+		app.WithBuildID(buildID),
+		app.WithMetrics(m),
+	)
+	if err != nil {
+		return err
 	}
 
-	// Run the server in its own goroutine; errCh carries its result back.
-	errCh := make(chan error, 1)
-	go func() {
-		log.Info("listening", "addr", cfg.HTTPAddr)
-		errCh <- srv.ListenAndServe()
-	}()
+	servers := []*http.Server{{
+		Addr:              cfg.HTTPAddr,
+		Handler:           api.Handler(),
+		ReadHeaderTimeout: 5 * time.Second,
+	}}
+	if cfg.MetricsAddr != "" {
+		mux := http.NewServeMux()
+		mux.Handle("GET /metrics", m.Handler())
+		servers = append(servers, &http.Server{
+			Addr:              cfg.MetricsAddr,
+			Handler:           mux,
+			ReadHeaderTimeout: 5 * time.Second,
+		})
+	}
+
+	// Bind the ports first, so "address in use" is a startup error, then
+	// serve each in its own goroutine; errCh carries their results back.
+	errCh := make(chan error, len(servers))
+	for _, srv := range servers {
+		l, err := net.Listen("tcp", srv.Addr)
+		if err != nil {
+			return fmt.Errorf("listen %s: %w", srv.Addr, err)
+		}
+		go func() {
+			log.Info("listening", "addr", srv.Addr)
+			errCh <- srv.Serve(l)
+		}()
+	}
+
+	// /healthz answers already; /readyz waits for the first snapshot.
+	api.Start(ctx, log, cfg.CacheRefreshInterval)
 
 	// Wait for whichever comes first: a shutdown signal or a server failure.
 	select {
@@ -70,11 +111,15 @@ func run() error {
 	// Graceful shutdown: stop accepting new requests, let running ones finish.
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		return fmt.Errorf("shutdown: %w", err)
+	for _, srv := range servers {
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			return fmt.Errorf("shutdown: %w", err)
+		}
 	}
-	if err := <-errCh; !errors.Is(err, http.ErrServerClosed) {
-		return fmt.Errorf("server: %w", err)
+	for range servers {
+		if err := <-errCh; !errors.Is(err, http.ErrServerClosed) {
+			return fmt.Errorf("server: %w", err)
+		}
 	}
 	return nil
 }
