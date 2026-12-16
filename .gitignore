@@ -1,0 +1,21 @@
+# Secrets
+.env
+*.local
+
+# Raw downloaded datasets
+data/
+
+# Go
+backend/bin/
+*.test
+coverage.out
+
+# Web
+web/node_modules/
+web/dist/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
