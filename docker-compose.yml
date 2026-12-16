@@ -32,6 +32,23 @@ services:
         condition: service_healthy
     restart: "no"
 
+  # One-shot: downloads OurAirports + OpenFlights into the importdata volume
+  # and loads them. Skips itself when the files haven't changed. The api does
+  # not wait for it, so the api also starts on an empty or old dataset.
+  importer:
+    build: ./backend
+    entrypoint: ["/importer"]
+    command: ["-data-dir", "/data"]
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?sslmode=disable
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - importdata:/data
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
   api:
     build: ./backend
     environment:
@@ -53,3 +70,4 @@ services:
 
 volumes:
   dbdata:
+  importdata:
