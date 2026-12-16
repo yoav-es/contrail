@@ -120,6 +120,12 @@ func testBadRequests(t *testing.T, a *api) {
 		{"/airlines?active=maybe", "active is true or false"},
 		{"/airports?q=" + long, "q is 1-100 characters"},
 		{"/airlines?q=" + long, "q is 1-100 characters"},
+		// Clarifications decided in M2 integration (docs/specs/api-static.md).
+		{"/airports?q=", "an empty q gives 400"},
+		{"/airports?q=%20%20", "a q of only spaces gives 400"},
+		{"/airlines?q=", "an empty q gives 400"},
+		{"/airports?has_routes=1", "booleans accept only true and false"},
+		{"/airports/ab/routes?direction=sideways", "direction is validated before the airport lookup"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.path, func(t *testing.T) {
@@ -138,6 +144,11 @@ func testNotFound(t *testing.T, a *api) {
 		"/airports/ZZZZ/routes?direction=in",
 		"/airlines/999",
 		"/airlines/999/routes",
+		// Clarification: a malformed airport code is simply not found.
+		"/airports/ab",
+		"/airports/a%20b%20c",
+		"/airports/ab/routes",
+		"/no-such-endpoint",
 	} {
 		t.Run(path, func(t *testing.T) {
 			a.problem(t, path, http.StatusNotFound, "an unknown airport code or airline id gives 404")

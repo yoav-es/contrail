@@ -240,13 +240,6 @@ func idents(as []airportSummary) []string {
 	return out
 }
 
-func str(p *string) string {
-	if p == nil {
-		return "<null>"
-	}
-	return *p
-}
-
 // roundedTo reports whether x has at most n decimals.
 func roundedTo(x float64, n int) bool {
 	f := math.Pow(10, float64(n))
@@ -254,15 +247,3 @@ func roundedTo(x float64, n int) bool {
 }
 
 func round1(x float64) float64 { return math.Round(x*10) / 10 }
-
-func equalStrings(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
