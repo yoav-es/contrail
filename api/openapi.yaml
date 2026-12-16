@@ -1,12 +1,40 @@
 openapi: 3.1.0
 info:
   title: Contrail API
-  version: 0.0.0
+  version: 0.1.0-draft
   description: |
-    Flight routes and live air traffic. This file is the contract:
-    the Go handlers implement it and the web types are generated from it.
+    Flight routes and (later) live air traffic. This file is the contract:
+    the Go handlers implement it, the web types are generated from it, and
+    the independent tests are written from it.
+
+    Conventions
+    - All responses are JSON. Errors use RFC 9457 `application/problem+json`.
+    - Coordinates are WGS84 decimal degrees; distances are kilometres.
+    - Lists that can be large are paginated with an opaque `cursor`:
+      pass the `next_cursor` of one page to get the next; `null` means the end.
+    - Unknown query parameters are ignored; invalid values give `400`.
+
+    Data: airports and countries from OurAirports (public domain);
+    airlines, routes and aircraft from OpenFlights (ODbL). Route data is
+    historical (about 2014).
+  license:
+    name: MIT
+    identifier: MIT
 servers:
   - url: /api/v1
+
+# Public, read-only API: no authentication on any operation.
+security: []
+
+tags:
+  - name: health
+    description: Liveness and readiness probes for Docker and monitoring.
+  - name: airports
+    description: Airport search, detail, nearby lookup and destinations.
+  - name: airlines
+    description: Airline search, detail and route networks.
+  - name: reference
+    description: Small lookup lists such as countries.
 
 paths:
   /healthz:
@@ -19,8 +47,7 @@ paths:
           description: Alive
           content:
             application/json:
-              schema:
-                $ref: "#/components/schemas/Status"
+              schema: { $ref: "#/components/schemas/Status" }
 
   /readyz:
     get:
@@ -32,20 +59,269 @@ paths:
           description: Ready to serve traffic
           content:
             application/json:
+              schema: { $ref: "#/components/schemas/Status" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /countries:
+    get:
+      summary: All countries that have at least one airport, ordered by name.
+      operationId: listCountries
+      tags: [reference]
+      responses:
+        "200":
+          description: Countries
+          content:
+            application/json:
               schema:
-                $ref: "#/components/schemas/Status"
-        "503":
-          $ref: "#/components/responses/Problem"
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Country" }
+
+  /airports:
+    get:
+      summary: Search airports.
+      description: |
+        Without `q`, returns airports ordered by type (large first), then name.
+        With `q`, matches IATA/ICAO codes exactly (case-insensitive) first,
+        then fuzzy matches on name and municipality (trigram similarity),
+        best match first.
+      operationId: listAirports
+      tags: [airports]
+      parameters:
+        - name: q
+          in: query
+          description: Code, name or city. 1-100 characters.
+          schema: { type: string, minLength: 1, maxLength: 100 }
+        - name: country
+          in: query
+          description: ISO country code filter.
+          schema: { $ref: "#/components/schemas/CountryCode" }
+        - name: type
+          in: query
+          description: Repeatable. Default excludes nothing.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items: { $ref: "#/components/schemas/AirportType" }
+        - name: has_routes
+          in: query
+          description: Only airports with at least one route (in or out).
+          schema: { type: boolean }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of airports
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/AirportSummary" }
+                  next_cursor: { $ref: "#/components/schemas/NextCursor" }
+        "400": { $ref: "#/components/responses/Problem" }
+
+  /airports/nearby:
+    get:
+      summary: Airports within a radius of a point, nearest first.
+      operationId: listAirportsNearby
+      tags: [airports]
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema: { type: number, minimum: -90, maximum: 90 }
+        - name: lon
+          in: query
+          required: true
+          schema: { type: number, minimum: -180, maximum: 180 }
+        - name: radius_km
+          in: query
+          schema: { type: number, exclusiveMinimum: 0, maximum: 1000, default: 100 }
+        - name: type
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items: { $ref: "#/components/schemas/AirportType" }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 20 }
+      responses:
+        "200":
+          description: Nearby airports (not paginated; bounded by limit)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/NearbyAirport" }
+        "400": { $ref: "#/components/responses/Problem" }
+
+  /airports/{code}:
+    get:
+      summary: One airport, by IATA (3 letters) or ident/ICAO (4+ characters).
+      operationId: getAirport
+      tags: [airports]
+      parameters:
+        - $ref: "#/components/parameters/AirportCode"
+      responses:
+        "200":
+          description: Airport detail
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Airport" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /airports/{code}/routes:
+    get:
+      summary: Destinations served from an airport, one entry per destination.
+      description: |
+        Routes are grouped by destination airport: one entry per (origin,
+        destination) pair, listing every airline that flies it. Ordered by
+        number of airlines (desc), then distance. Not paginated: the busiest
+        airports have a few hundred destinations.
+      operationId: listAirportRoutes
+      tags: [airports]
+      parameters:
+        - $ref: "#/components/parameters/AirportCode"
+        - name: direction
+          in: query
+          description: "`out`: routes leaving the airport (default). `in`: routes arriving."
+          schema: { type: string, enum: [out, in], default: out }
+      responses:
+        "200":
+          description: Destinations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [airport, items]
+                properties:
+                  airport: { $ref: "#/components/schemas/AirportSummary" }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Destination" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /airlines:
+    get:
+      summary: Search airlines.
+      description: |
+        Without `q`, ordered by number of routes (desc), then name.
+        With `q`, exact IATA/ICAO code matches first, then fuzzy name matches.
+      operationId: listAirlines
+      tags: [airlines]
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 100 }
+        - name: country
+          in: query
+          schema: { $ref: "#/components/schemas/CountryCode" }
+        - name: active
+          in: query
+          description: Filter by active flag. Omit for both.
+          schema: { type: boolean }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of airlines
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/AirlineSummary" }
+                  next_cursor: { $ref: "#/components/schemas/NextCursor" }
+        "400": { $ref: "#/components/responses/Problem" }
+
+  /airlines/{id}:
+    get:
+      summary: One airline.
+      description: By numeric id. Airline IATA codes are reused, so they are not identifiers.
+      operationId: getAirline
+      tags: [airlines]
+      parameters:
+        - $ref: "#/components/parameters/AirlineId"
+      responses:
+        "200":
+          description: Airline detail
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Airline" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /airlines/{id}/routes:
+    get:
+      summary: Every route an airline flies (its network), for the globe.
+      description: Ordered by origin IATA/ident, then destination. Not paginated.
+      operationId: listAirlineRoutes
+      tags: [airlines]
+      parameters:
+        - $ref: "#/components/parameters/AirlineId"
+      responses:
+        "200":
+          description: Network
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [airline, items]
+                properties:
+                  airline: { $ref: "#/components/schemas/AirlineSummary" }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Route" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
 
 components:
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    Cursor:
+      name: cursor
+      in: query
+      description: Opaque value from a previous page's `next_cursor`.
+      schema: { type: string }
+    AirportCode:
+      name: code
+      in: path
+      required: true
+      description: IATA (e.g. TLV) or ident/ICAO (e.g. LLBG). Case-insensitive.
+      schema: { type: string, minLength: 3, maxLength: 10, pattern: "^[A-Za-z0-9-]+$" }
+    AirlineId:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, format: int64, minimum: 1 }
+
   schemas:
     Status:
       type: object
       required: [status]
       properties:
-        status:
-          type: string
-          examples: [ok, ready]
+        status: { type: string, examples: [ok, ready] }
 
     Problem:
       description: RFC 9457 problem details.
@@ -53,14 +329,158 @@ components:
       required: [type, title, status]
       properties:
         type: { type: string, examples: ["about:blank"] }
-        title: { type: string }
-        status: { type: integer }
-        detail: { type: string }
+        title: { type: string, examples: ["Not Found"] }
+        status: { type: integer, examples: [404] }
+        detail: { type: string, examples: ["airport \"XYZ\" not found"] }
+
+    NextCursor:
+      description: Pass as `cursor` to get the next page; null when there are no more.
+      type: [string, "null"]
+
+    CountryCode:
+      type: string
+      pattern: "^[A-Z]{2}$"
+      examples: [IL]
+
+    Country:
+      type: object
+      required: [code, name, continent]
+      properties:
+        code: { $ref: "#/components/schemas/CountryCode" }
+        name: { type: string, examples: [Israel] }
+        continent:
+          type: string
+          enum: [AF, AN, AS, EU, NA, OC, SA]
+
+    AirportType:
+      type: string
+      enum: [large_airport, medium_airport, small_airport, seaplane_base]
+
+    Location:
+      type: object
+      required: [lat, lon]
+      properties:
+        lat: { type: number, minimum: -90, maximum: 90, examples: [32.0114] }
+        lon: { type: number, minimum: -180, maximum: 180, examples: [34.8867] }
+
+    AirportSummary:
+      description: Compact airport, used in lists and inside routes.
+      type: object
+      required: [ident, iata, name, type, municipality, country_code, location]
+      properties:
+        ident: { type: string, examples: [LLBG] }
+        iata: { type: [string, "null"], examples: [TLV] }
+        name: { type: string, examples: [Ben Gurion International Airport] }
+        type: { $ref: "#/components/schemas/AirportType" }
+        municipality: { type: [string, "null"], examples: [Tel Aviv] }
+        country_code: { $ref: "#/components/schemas/CountryCode" }
+        location: { $ref: "#/components/schemas/Location" }
+
+    NearbyAirport:
+      allOf:
+        - $ref: "#/components/schemas/AirportSummary"
+        - type: object
+          required: [distance_km]
+          properties:
+            distance_km: { type: number, minimum: 0 }
+
+    Airport:
+      description: Full airport detail.
+      allOf:
+        - $ref: "#/components/schemas/AirportSummary"
+        - type: object
+          required: [icao, country, region_code, elevation_ft, scheduled_service, stats]
+          properties:
+            icao: { type: [string, "null"], examples: [LLBG] }
+            country: { $ref: "#/components/schemas/Country" }
+            region_code: { type: [string, "null"], examples: [IL-M] }
+            elevation_ft: { type: [integer, "null"], examples: [135] }
+            scheduled_service: { type: boolean }
+            stats:
+              type: object
+              required: [routes_out, routes_in, destinations, airlines]
+              properties:
+                routes_out: { type: integer, minimum: 0, description: "Route rows leaving (one per airline per destination)." }
+                routes_in: { type: integer, minimum: 0 }
+                destinations: { type: integer, minimum: 0, description: "Distinct destination airports." }
+                airlines: { type: integer, minimum: 0, description: "Distinct airlines with a route leaving." }
+
+    AirlineSummary:
+      type: object
+      required: [id, name, iata, icao, country_code, active]
+      properties:
+        id: { type: integer, format: int64, examples: [1] }
+        name: { type: string, examples: [El Al Israel Airlines] }
+        iata: { type: [string, "null"], examples: [LY] }
+        icao: { type: [string, "null"], examples: [ELY] }
+        country_code:
+          oneOf:
+            - $ref: "#/components/schemas/CountryCode"
+            - type: "null"
+        active: { type: boolean }
+
+    Airline:
+      allOf:
+        - $ref: "#/components/schemas/AirlineSummary"
+        - type: object
+          required: [alias, callsign, country, stats]
+          properties:
+            alias: { type: [string, "null"] }
+            callsign: { type: [string, "null"], examples: [ELAL] }
+            country:
+              oneOf:
+                - $ref: "#/components/schemas/Country"
+                - type: "null"
+            stats:
+              type: object
+              required: [routes, airports, countries]
+              properties:
+                routes: { type: integer, minimum: 0 }
+                airports: { type: integer, minimum: 0, description: "Distinct airports served (origin or destination)." }
+                countries: { type: integer, minimum: 0, description: "Distinct countries served." }
+
+    Destination:
+      description: One origin-destination pair from an airport, with all airlines flying it.
+      type: object
+      required: [airport, distance_km, airlines]
+      properties:
+        airport:
+          description: The other end (destination for `out`, origin for `in`).
+          allOf: [{ $ref: "#/components/schemas/AirportSummary" }]
+        distance_km: { type: number, minimum: 0 }
+        airlines:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [id, name, iata, codeshare, stops, equipment]
+            properties:
+              id: { type: integer, format: int64 }
+              name: { type: string }
+              iata: { type: [string, "null"] }
+              codeshare: { type: boolean }
+              stops: { type: integer, minimum: 0 }
+              equipment:
+                type: array
+                items: { type: string, examples: ["789"] }
+
+    Route:
+      description: One airline route between two airports.
+      type: object
+      required: [src, dst, distance_km, codeshare, stops, equipment]
+      properties:
+        src: { $ref: "#/components/schemas/AirportSummary" }
+        dst: { $ref: "#/components/schemas/AirportSummary" }
+        distance_km: { type: number, minimum: 0 }
+        codeshare: { type: boolean }
+        stops: { type: integer, minimum: 0 }
+        equipment:
+          type: array
+          items: { type: string }
 
   responses:
     Problem:
       description: Error
       content:
         application/problem+json:
-          schema:
-            $ref: "#/components/schemas/Problem"
+          schema: { $ref: "#/components/schemas/Problem" }

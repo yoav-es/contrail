@@ -1,0 +1,6 @@
+# OpenAPI lint config:  npx @redocly/cli@2 lint api/openapi.yaml
+extends:
+  - recommended
+rules:
+  # healthz, readyz and countries take no input, so they have no 4xx case.
+  operation-4xx-response: off
