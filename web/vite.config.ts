@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
@@ -9,5 +10,12 @@ export default defineConfig({
     proxy: {
       '/api': 'http://localhost:8080',
     },
+  },
+  test: {
+    // jsdom: a browser DOM in Node, without a GPU. WebGL doesn't exist
+    // there, so tests mock react-globe.gl (see src/test/setup.tsx).
+    environment: 'jsdom',
+    setupFiles: ['./src/test/setup.tsx'],
+    css: { modules: { classNameStrategy: 'non-scoped' } },
   },
 })
