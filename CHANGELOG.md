@@ -14,6 +14,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - CI workflow: secret scanning (gitleaks), Go vet, lint and tests; web lint,
   typecheck and build; image builds.
 - Project plan (`docs/PLAN.md`) and module docs (`docs/modules/`).
+- `CONTRIBUTING.md`: Conventional Commits, squash-merged PRs, release and
+  tagging steps; commitlint and PR-title checks in CI.
 
 ### Changed
 - Secret scanning runs the gitleaks CLI over the full history instead of the
