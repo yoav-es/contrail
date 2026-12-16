@@ -130,3 +130,26 @@ both written from this file plus the OpenAPI spec. Examples use the
 - Ordered by the origin's IATA (falling back to ident), then the
   destination's, then id.
 - An inactive airline with no routes (fixture id 5) returns `items: []`.
+
+## Clarifications (decided during M2 integration)
+
+The API agent and the tester each reported gaps. These rules are now part of
+the contract. Each is covered by a black-box test (`backend/test/e2e`) or,
+for 405 and cross-list cursors, by the API's unit tests:
+
+1. **Malformed airport codes** (too short, or containing spaces or symbols)
+   give **404**, the same as an unknown code. On `/airports/{code}/routes`,
+   an invalid `direction` is checked first and gives 400.
+2. **`q`:** an empty `q` (`q=`) or one of only spaces gives **400**
+   (minLength 1 after trimming). An empty `cursor=` means the first page.
+3. **Booleans** (`has_routes`, `active`) accept only `true` and `false`.
+   `country` must be uppercase: `il` gives 400.
+4. **Unknown paths** under the API give a problem+json **404**. A wrong
+   method on a known path gives **405**.
+5. **Search uses the `pg_trgm` `%` operator,** with the server's default
+   similarity threshold of 0.3.
+6. **Ties in search ranking** (e.g. LHR and LGW for `london`) are ordered by
+   id, as the general "then id" rule says.
+7. **Cursors belong to one list.** A cursor from a browse list (no `q`) used
+   with `q`, or the other way round, or one from another endpoint, gives
+   400. So does base64 of `{}`.

@@ -81,32 +81,41 @@ backend/
   cmd/
     api/         main: wiring, HTTP server, graceful shutdown
     importer/    main: download, check, clean, COPY
-    poller/      main: live ingestion loop
+    poller/      main: live ingestion loop (M5)
     migrate/     main: goose with embedded migrations
   internal/
     config/      env parsing, typed Config struct
-    db/          sqlc-generated code + queries/*.sql
+    db/          opens the pgx pool
+    store/       sqlc-generated code + queries/*.sql
     migrations/  goose SQL files (embedded with go:embed)
-    httpapi/     handlers, middleware, problem+json errors, pagination
-    airports/    service: search, nearby, detail
-    airlines/
-    routes/      route queries + connection search
-    stats/       aggregates for charts
+    app/         wires store -> services -> httpapi into one handler
+    httpapi/     handlers, parameter parsing, problem+json, error mapping
+    model/       response structs, rounding, generic pagination
+    cursor/      opaque, checksummed keyset cursors
+    countries/   service
+    airports/    service: search, nearby, detail, destinations
+    airlines/    service: search, detail, network
+    stats/       aggregates for charts (M4)
     importer/    CSV parsing, cleaning, matching, load report
-    live/        PositionSource interface, opensky/, adsblol/, replay/
-    sse/         hub: fan-out to connected browsers
-  testdata/
+    live/        PositionSource interface, opensky/, adsblol/, replay/ (M5+)
+    sse/         hub: fan-out to connected browsers (M7)
+    testdb/      migrated PostGIS for tests + fixtures
+  test/e2e/      black-box tests that run the real binaries
 ```
+
+> The layout was updated after M2: routes live inside `airports` and
+> `airlines`, and sqlc code sits in `store` rather than `db`.
 
 ```mermaid
 flowchart TB
-    cmdapi[cmd/api] --> httpapi
+    cmdapi[cmd/api] --> app --> httpapi
     cmdapi --> config
-    httpapi --> airports & airlines & routes & stats & sse
-    airports & airlines & routes & stats --> db[internal/db sqlc]
-    cmdpoller[cmd/poller] --> live
-    live --> db
-    cmdimp[cmd/importer] --> importer --> db
+    httpapi --> countries & airports & airlines
+    httpapi --> model & cursor
+    countries & airports & airlines --> store[internal/store sqlc]
+    cmdpoller[cmd/poller] --> live --> store
+    cmdimp[cmd/importer] --> importer -->|pgx CopyFrom| pg[(PostGIS)]
+    store --> pg
 ```
 
 **Choices**
