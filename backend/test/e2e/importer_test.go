@@ -170,16 +170,32 @@ func TestImporter(t *testing.T) {
 		before := snapshot(t, pool)
 		lastID := maxRunID(t, pool)
 
-		// "Every row becomes a country": continent XX then violates the
-		// countries CHECK constraint inside the data transaction.
+		// Change a file harmlessly so the run is not skipped...
 		path := filepath.Join(dir, "ourairports", "countries.csv")
 		lines := readLines(t, path)
 		for i, l := range lines {
 			if strings.Contains(l, `"FR","France","EU"`) {
-				lines[i] = strings.Replace(l, `"EU"`, `"XX"`, 1)
+				lines[i] = strings.Replace(l, `"France"`, `"France (changed)"`, 1)
 			}
 		}
 		writeLines(t, path, lines)
+
+		// ...and make the database itself fail inside the data transaction:
+		// a trigger that rejects every insert into routes. Black-box: the
+		// test changes only the database, never the importer.
+		ctx := context.Background()
+		if _, err := pool.Exec(ctx, `
+			CREATE FUNCTION e2e_reject_routes() RETURNS trigger LANGUAGE plpgsql AS
+			$$ BEGIN RAISE EXCEPTION 'e2e: inserts into routes are blocked'; END $$;
+			CREATE TRIGGER e2e_reject_routes BEFORE INSERT ON routes
+			FOR EACH ROW EXECUTE FUNCTION e2e_reject_routes();`); err != nil {
+			t.Fatalf("install failing trigger: %v", err)
+		}
+		t.Cleanup(func() {
+			_, _ = pool.Exec(context.Background(), `
+				DROP TRIGGER IF EXISTS e2e_reject_routes ON routes;
+				DROP FUNCTION IF EXISTS e2e_reject_routes();`)
+		})
 
 		res := run(t, dir)
 		if res.code == 0 {
