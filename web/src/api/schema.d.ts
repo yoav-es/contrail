@@ -288,6 +288,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/live/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Is the live feed healthy right now?
+         * @description A public, user-level health summary of the live layer, from the poll
+         *     log. Operator detail (credits, backoff, durations) is in Prometheus,
+         *     not here. Not cached: `Cache-Control: no-store`.
+         */
+        get: operations["getLiveStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/live/aircraft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The latest position of each aircraft seen recently, inside a box.
+         * @description Reads the current-state table (one row per aircraft). Ordered by
+         *     `icao24`. Not cached: `Cache-Control: no-store`. Boxes that cross the
+         *     antimeridian (minLon > maxLon) are not supported: split them in two.
+         */
+        get: operations["listLiveAircraft"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -469,6 +513,55 @@ export interface components {
             routes: number;
             /** @description Distinct airports it has a route to. */
             destinations: number;
+        };
+        LiveStatus: {
+            /**
+             * @description `no_data`: no poll yet. `live`: last success at most 180 s ago.
+             *     `delayed`: at most 15 min ago. `down`: older.
+             * @enum {string}
+             */
+            state: "live" | "delayed" | "down" | "no_data";
+            /**
+             * @description Source of the latest poll.
+             * @example replay
+             */
+            source: string | null;
+            /** @description True when the source is the simulator (replay). */
+            simulated: boolean;
+            /** Format: date-time */
+            last_poll_at: string | null;
+            /** Format: date-time */
+            last_success_at: string | null;
+            /** @description Seconds since the last successful poll. */
+            staleness_s: number | null;
+            /** @description Aircraft in the last successful poll. */
+            aircraft: number;
+            polls_last_hour: number;
+            failures_last_hour: number;
+        };
+        LiveAircraft: {
+            /** @example 738a1c */
+            icao24: string;
+            /** @example replay */
+            source: string;
+            /** @example ELY315 */
+            callsign: string | null;
+            /** @example Israel */
+            origin_country: string | null;
+            location: components["schemas"]["Location"];
+            /** @description Barometric altitude, metres. */
+            altitude_m: number | null;
+            /** @description Ground speed, m/s. */
+            velocity_ms: number | null;
+            /** @description True track, clockwise from north. */
+            heading_deg: number | null;
+            /** @description Climb (+) or descent (-), m/s. */
+            vertical_rate_ms: number | null;
+            on_ground: boolean;
+            /** Format: date-time */
+            last_seen: string;
+            /** @description Seconds between last_seen and as_of. */
+            age_s: number;
         };
     };
     responses: {
@@ -936,6 +1029,62 @@ export interface operations {
                 };
             };
             304: components["responses"]["NotModified"];
+            400: components["responses"]["Problem"];
+        };
+    };
+    getLiveStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Live feed health */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveStatus"];
+                };
+            };
+        };
+    };
+    listLiveAircraft: {
+        parameters: {
+            query?: {
+                /** @description `minLon,minLat,maxLon,maxLat` in degrees. Omit for the whole world. */
+                bbox?: string;
+                /** @description Only aircraft whose last report is at most this many seconds old. */
+                max_age_s?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Aircraft */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * Format: date-time
+                         * @description Server time the query ran.
+                         */
+                        as_of: string;
+                        /** @description True when more aircraft matched than `limit`. */
+                        truncated: boolean;
+                        items: components["schemas"]["LiveAircraft"][];
+                    };
+                };
+            };
             400: components["responses"]["Problem"];
         };
     };

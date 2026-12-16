@@ -18,6 +18,8 @@ info:
       only when new data is imported (or the API is upgraded), so a client
       that sends `If-None-Match` with the last ETag gets `304 Not Modified`
       with no body.
+    - Live endpoints (`/live/*`) change every few seconds: they carry no
+      ETag and send `Cache-Control: no-store`.
 
     Data: airports and countries from OurAirports (public domain);
     airlines, routes and aircraft from OpenFlights (ODbL). Route data is
@@ -44,6 +46,8 @@ tags:
     description: Itineraries between two airports with up to two stops.
   - name: stats
     description: Aggregates over the whole network, for charts and the globe overview.
+  - name: live
+    description: Aircraft positions from the live layer (simulated in M5) and its health.
 
 paths:
   /healthz:
@@ -481,6 +485,59 @@ paths:
                     items: { $ref: "#/components/schemas/NetworkAirport" }
         "400": { $ref: "#/components/responses/Problem" }
 
+  /live/status:
+    get:
+      summary: Is the live feed healthy right now?
+      description: |
+        A public, user-level health summary of the live layer, from the poll
+        log. Operator detail (credits, backoff, durations) is in Prometheus,
+        not here. Not cached: `Cache-Control: no-store`.
+      operationId: getLiveStatus
+      tags: [live]
+      responses:
+        "200":
+          description: Live feed health
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LiveStatus" }
+
+  /live/aircraft:
+    get:
+      summary: The latest position of each aircraft seen recently, inside a box.
+      description: |
+        Reads the current-state table (one row per aircraft). Ordered by
+        `icao24`. Not cached: `Cache-Control: no-store`. Boxes that cross the
+        antimeridian (minLon > maxLon) are not supported: split them in two.
+      operationId: listLiveAircraft
+      tags: [live]
+      parameters:
+        - name: bbox
+          in: query
+          description: "`minLon,minLat,maxLon,maxLat` in degrees. Omit for the whole world."
+          schema: { type: string, examples: ["-25,10,65,72"] }
+        - name: max_age_s
+          in: query
+          description: Only aircraft whose last report is at most this many seconds old.
+          schema: { type: integer, minimum: 10, maximum: 900, default: 120 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 10000, default: 5000 }
+      responses:
+        "200":
+          description: Aircraft
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [as_of, truncated, items]
+                properties:
+                  as_of: { type: string, format: date-time, description: "Server time the query ran." }
+                  truncated: { type: boolean, description: "True when more aircraft matched than `limit`." }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/LiveAircraft" }
+        "400": { $ref: "#/components/responses/Problem" }
+
 components:
   parameters:
     Limit:
@@ -735,6 +792,42 @@ components:
         airport: { $ref: "#/components/schemas/AirportSummary" }
         routes: { type: integer, minimum: 1, description: "Route rows leaving plus arriving." }
         destinations: { type: integer, minimum: 0, description: "Distinct airports it has a route to." }
+
+    LiveStatus:
+      type: object
+      required: [state, source, simulated, last_poll_at, last_success_at, staleness_s, aircraft, polls_last_hour, failures_last_hour]
+      properties:
+        state:
+          type: string
+          enum: [live, delayed, down, no_data]
+          description: |
+            `no_data`: no poll yet. `live`: last success at most 180 s ago.
+            `delayed`: at most 15 min ago. `down`: older.
+        source: { type: [string, "null"], examples: [replay], description: "Source of the latest poll." }
+        simulated: { type: boolean, description: "True when the source is the simulator (replay)." }
+        last_poll_at: { type: [string, "null"], format: date-time }
+        last_success_at: { type: [string, "null"], format: date-time }
+        staleness_s: { type: [integer, "null"], minimum: 0, description: "Seconds since the last successful poll." }
+        aircraft: { type: integer, minimum: 0, description: "Aircraft in the last successful poll." }
+        polls_last_hour: { type: integer, minimum: 0 }
+        failures_last_hour: { type: integer, minimum: 0 }
+
+    LiveAircraft:
+      type: object
+      required: [icao24, source, callsign, origin_country, location, altitude_m, velocity_ms, heading_deg, vertical_rate_ms, on_ground, last_seen, age_s]
+      properties:
+        icao24: { type: string, pattern: "^[0-9a-f]{6}$", examples: ["738a1c"] }
+        source: { type: string, examples: [replay] }
+        callsign: { type: [string, "null"], examples: [ELY315] }
+        origin_country: { type: [string, "null"], examples: [Israel] }
+        location: { $ref: "#/components/schemas/Location" }
+        altitude_m: { type: [number, "null"], description: "Barometric altitude, metres." }
+        velocity_ms: { type: [number, "null"], minimum: 0, description: "Ground speed, m/s." }
+        heading_deg: { type: [number, "null"], minimum: 0, exclusiveMaximum: 360, description: "True track, clockwise from north." }
+        vertical_rate_ms: { type: [number, "null"], description: "Climb (+) or descent (-), m/s." }
+        on_ground: { type: boolean }
+        last_seen: { type: string, format: date-time }
+        age_s: { type: integer, minimum: 0, description: "Seconds between last_seen and as_of." }
 
   responses:
     Problem:
