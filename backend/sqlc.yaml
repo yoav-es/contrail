@@ -1,0 +1,14 @@
+# sqlc turns the SQL in internal/store/queries/*.sql into type-safe Go.
+# Run from backend/:  docker run --rm -v "$PWD:/src" -w /src sqlc/sqlc:1.31.1 generate
+# (on Windows Git Bash use "$(pwd -W)" instead of "$PWD"). Never edit generated files.
+version: "2"
+sql:
+  - engine: postgresql
+    schema: internal/migrations      # sqlc understands goose Up/Down markers
+    queries: internal/store/queries
+    gen:
+      go:
+        package: store
+        out: internal/store
+        sql_package: pgx/v5
+        emit_empty_slices: true      # JSON [] instead of null for empty lists

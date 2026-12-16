@@ -17,6 +17,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `CONTRIBUTING.md`: Conventional Commits, squash-merged PRs, release and
   tagging steps; commitlint and PR-title checks in CI.
 
+- Static-data schema (migration 00002): countries, airports with PostGIS
+  locations, airlines, aircraft types, routes and import bookkeeping.
+- OpenAPI contract for the static endpoints: countries, airport search,
+  nearby, detail and destinations, airline search, detail and network.
+- Typed web API client generated from the OpenAPI spec.
+- Test helper that starts a migrated PostGIS, and a small fixture dataset.
+- CI `contracts` job: OpenAPI lint and checks that generated code is current.
+
 ### Changed
 - Secret scanning runs the gitleaks CLI over the full history instead of the
   gitleaks GitHub Action.

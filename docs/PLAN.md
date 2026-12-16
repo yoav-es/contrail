@@ -175,7 +175,6 @@ erDiagram
         int stops
         text_array equipment
         double distance_km "computed on import"
-        geography path "segmentized great-circle line"
     }
     aircraft_types {
         text iata PK
@@ -226,7 +225,7 @@ erDiagram
 
 **Notes**
 - **Search indexes:**
-  - GiST index on `airports.location` and `routes.path`.
+  - GiST index on `airports.location`. (`routes.path` was dropped in the contracts: react-globe.gl draws arcs from the two endpoints.)
   - `pg_trgm` index on airport names, for type-ahead search with tolerance for typos.
 - **Matching OpenFlights routes to OurAirports airports:** routes match airports by IATA, then ICAO. Rows that don't match go to `import_issues` instead of being silently dropped.
 - **`positions` table:**
@@ -306,6 +305,8 @@ sequenceDiagram
 
 ## 7. API (v1)
 
+> The full contract for the static endpoints (wave 1) is in `api/openapi.yaml`. `/connections` and `/stats/*` are specified in the wave 2 contract, and `/live/*` in wave 3.
+
 All endpoints are under `/api/v1`, return JSON, and report errors as problem+json. Pagination uses a cursor: each page returns a token for the next one, which stays stable as data changes.
 
 The contract lives in `api/openapi.yaml`. TypeScript types for the frontend are generated from it. Independent tester agents also write tests from it without seeing the implementation.
@@ -313,13 +314,14 @@ The contract lives in `api/openapi.yaml`. TypeScript types for the frontend are 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/healthz`, `/readyz` | Liveness / DB readiness |
+| GET | `/countries` | Countries with airports (for filters) |
 | GET | `/airports?q=&country=&type=&cursor=` | Search airports (trigram) |
 | GET | `/airports/{code}` | Airport detail (IATA or ICAO) |
-| GET | `/airports/{code}/routes` | Routes from an airport, with paths for the globe |
+| GET | `/airports/{code}/routes?direction=out\|in` | Destinations from or to an airport, grouped per airport pair with their airlines |
 | GET | `/airports/nearby?lat=&lon=&radius_km=` | PostGIS `ST_DWithin` |
 | GET | `/airlines?q=&country=&active=&cursor=` | Search airlines |
-| GET | `/airlines/{code}` | Airline detail |
-| GET | `/airlines/{code}/routes` | Airline network |
+| GET | `/airlines/{id}` | Airline detail (numeric id: airline IATA codes are reused) |
+| GET | `/airlines/{id}/routes` | Airline network |
 | GET | `/connections?from=&to=&max_stops=2` | Direct + 1–2 stop itineraries, by distance and detour factor |
 | GET | `/stats/airports/top?by=routes\|airlines` | Chart data |
 | GET | `/stats/routes/distance-histogram` | Chart data |
