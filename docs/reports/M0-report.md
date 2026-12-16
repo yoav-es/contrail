@@ -44,8 +44,13 @@
 - **One backend image for both programs:** Compose picks which binary runs. This is simpler than two Dockerfiles.
 - **Wave 0 is split in two:** M0 covers the skeleton only. The contracts (static-data schema, the full `openapi.yaml`, the Go interfaces) come next, still built by me, before any agent starts.
 - **Added to the process:** a module explainer and a report per milestone (this file).
+- **The repo is public, not private** (your decision). To make that safe:
+  - gitleaks scans the full history in CI. The history was also scanned locally before the first push: no leaks.
+  - GitHub secret scanning and push protection are on.
+  - Commits use your GitHub no-reply email, set for this repo only.
+- **CI actions updated** to their current major versions (checkout v7, setup-go v7, setup-node v7, golangci-lint-action v9, gitleaks-action v3).
+- **CD deferred:** a release workflow at v0.1.0, and any live demo is your decision after that. See PLAN §10b.
 
 ## Open items / next
-1. Your OK to commit M0, and to decide whether `CLAUDE.md` goes into the repo.
-2. Your OK to create the private GitHub repo `yoav-es/contrail` and push, then check CI. That's where golangci-lint and `-race` run for the first time.
-3. Wave 0, part 2: the contracts.
+1. Your review and merge of PR #1. All CI checks are green.
+2. Wave 0, part 2: the contracts (static-data schema, the full `openapi.yaml`, the Go interfaces), on a new branch.
