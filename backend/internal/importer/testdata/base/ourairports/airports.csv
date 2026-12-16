@@ -1,0 +1,13 @@
+"id","ident","type","name","latitude_deg","longitude_deg","elevation_ft","continent","iso_country","iso_region","municipality","scheduled_service","icao_code","iata_code","gps_code","local_code","home_link","wikipedia_link","keywords"
+1,"LLBG","large_airport","Ben Gurion International Airport",32.0114,34.8867,135,"AS","IL","IL-M","Tel Aviv","yes","LLBG","TLV","LLBG",,,,
+2,"EGLL","large_airport","London Heathrow Airport",51.4706,-0.461941,83,"EU","GB","GB-ENG","London","yes","EGLL","LHR","EGLL",,,,
+3,"KJFK","large_airport","John F Kennedy International Airport",40.6398,-73.7789,13,"NA","US","US-NY","New York","yes","KJFK","JFK","KJFK",,,,
+4,"LFPG","large_airport","Charles de Gaulle International Airport",49.0128,2.55,392,"EU","FR","FR-IDF","Paris","yes","LFPG","CDG","LFPG",,,,"Roissy
+Paris"
+5,"XHEL","heliport","Dummy Heliport",32.1,34.8,10,"AS","IL","IL-TA","Herzliya","no",,,,,,,
+6,"XUNK","small_airport","Unknown Country Field",10.0,10.0,100,"AF","ZZ","ZZ-1","Nowhere","no",,,,,,,
+7,"XLAT","small_airport","Bad Latitude Field",95.0,10.0,100,"AS","IL","IL-D",,"no",,,,,,,
+8,"XDUP","small_airport","Duplicate TLV Strip",31.9,34.9,50,"AS","IL","IL-M",,"no",,"tlv",,,,,
+9,"LLOV","medium_airport","Ovda Airport",29.94,34.9358,1492,"AS","IL","IL-D","Eilat","no","LLOV",,"LLOV",,,,
+10,"XCOL","small_airport","Too Few Columns"
+11,"XNOL","small_airport","No Latitude Field",,10.0,100,"AS","IL","IL-D",,"no",,,,,,,
