@@ -11,6 +11,11 @@ scrape_configs:
     static_configs:
       - targets: ["api:9091"]
 
+  # The live-ingestion poller's metrics listener (POLLER_METRICS_ADDR).
+  - job_name: poller
+    static_configs:
+      - targets: ["poller:9092"]
+
   # Prometheus itself, useful to see scrape health.
   - job_name: prometheus
     static_configs:

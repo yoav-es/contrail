@@ -35,7 +35,7 @@ const stages: Record<typeof SCENARIO, Options['stages']> = {
 
 // One always-true threshold per endpoint name makes k6 print that
 // endpoint's latency separately in the end-of-test summary.
-const ENDPOINTS = ['/airports/{code}/routes', '/airports?q', '/airports/{code}', '/airlines/{id}/routes', '/stats/*', '/connections']
+const ENDPOINTS = ['/airports/{code}/routes', '/airports?q', '/airports/{code}', '/airlines/{id}/routes', '/stats/*', '/connections', '/live/aircraft']
 const perEndpoint = Object.fromEntries(ENDPOINTS.map((n) => [`http_req_duration{name:${n}}`, ['max>=0']]))
 
 export const options: Options = {
@@ -59,6 +59,10 @@ const STATS = [
   '/stats/network?limit=500',
 ] as const
 
+// Map views a user might pan to (minLon,minLat,maxLon,maxLat): Europe,
+// the Middle East, the UK, the eastern Mediterranean.
+const VIEWS = ['-25,35,40,72', '25,10,65,45', '-11,49,2,61', '20,29,37,42'] as const
+
 const pick = <T>(xs: readonly T[]): T => xs[Math.floor(Math.random() * xs.length)]
 
 type Res = RefinedResponse<ResponseType | undefined>
@@ -71,12 +75,13 @@ function get(path: string, name: string): Res {
 
 // Weighted request mix (sums to 100).
 const MIX: ReadonlyArray<[weight: number, run: () => Res]> = [
-  [30, () => get(`/airports/${pick(HUBS)}/routes`, '/airports/{code}/routes')],
+  [25, () => get(`/airports/${pick(HUBS)}/routes`, '/airports/{code}/routes')],
   [15, () => get(`/airports?q=${pick(WORDS)}`, '/airports?q')],
   [10, () => get(`/airports/${pick(HUBS)}`, '/airports/{code}')],
   [10, () => get(`/airlines/${1 + Math.floor(Math.random() * 5000)}/routes`, '/airlines/{id}/routes')],
   [15, () => get(pick(STATS), '/stats/*')],
-  [20, () => {
+  [10, () => get(`/live/aircraft?bbox=${pick(VIEWS)}`, '/live/aircraft')],
+  [15, () => {
     const from = pick(HUBS)
     let to = pick(HUBS)
     while (to === from) to = pick(HUBS)
