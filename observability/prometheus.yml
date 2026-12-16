@@ -1,0 +1,22 @@
+# Prometheus config for the `observability` Compose profile.
+# Prometheus pulls ("scrapes") metrics from the targets below on a schedule
+# and stores them as time series. k6 pushes its own results over OTLP.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  # The Go API's internal metrics listener (METRICS_ADDR, not on the public port).
+  - job_name: api
+    static_configs:
+      - targets: ["api:9091"]
+
+  # Prometheus itself, useful to see scrape health.
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+# Metrics arriving over OTLP (from k6) keep their resource attributes as labels.
+otlp:
+  keep_identifying_resource_attributes: true
+  promote_resource_attributes: [service.name]
