@@ -415,7 +415,7 @@ flowchart LR
 | M1 | Static import | Importer, schema, data-quality report, Testcontainers tests |
 | M2 | Core API | Airports, airlines, routes, nearby, search, pagination, openapi.yaml |
 | M3 | Frontend base | Globe with route arcs, tables, airport and airline pages |
-| M4 | Connections + charts | Connection search (SQL recursive CTE vs in-memory graph, benchmarked), stats endpoints, charts. **v0.1.0** |
+| M4 | Connections + charts | Connection search (SQL recursive CTE vs in-memory graph, benchmarked), stats endpoints, charts, an API load test (k6, results in the M4 report). **v0.1.0** |
 | M5 | Live ingestion | `PositionSource`, replay source, poller, partitions and retention, poll_runs |
 | M6 | Live sources | OpenSky (OAuth2) + adsb.lol clients, adaptive pacing, 429 handling |
 | M7 | Live UI | LISTEN/NOTIFY → SSE hub, aircraft on globe, tracks, live charts. **v0.2.0** |
