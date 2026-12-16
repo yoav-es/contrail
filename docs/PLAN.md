@@ -2,7 +2,7 @@
 
 Option **C (hybrid)**:
 - **Core:** a static route-network explorer. Airports come from OurAirports, airlines and routes from OpenFlights, and geographic queries run in PostGIS.
-- **Live layer:** a later milestone showing live aircraft positions. It starts with replayed recordings, and OpenSky / adsb.lol are added as live sources behind one interface.
+- **Live layer:** a later milestone showing live aircraft positions. It starts with simulated traffic on the real route network (the `replay` source), and OpenSky / adsb.lol are added as live sources behind one interface. Recorded real snapshots can later be a second replay mode (kept local, never committed: OpenSky's terms limit redistribution).
 
 Diagrams are in Mermaid. GitHub renders them natively. In VS Code, install the
 "Markdown Preview Mermaid Support" extension to see them in the preview.
@@ -266,6 +266,8 @@ flowchart LR
 
 ## 6. Live layer (M5–M7)
 
+> Behaviour for M5 is pinned down in `docs/specs/live-ingestion.md`. Decisions: simulated replay first (recorded replay later, local only); 48 h retention by default (a laptop-sized hot tier, where a real service would also keep downsampled and cold history); a current-state `aircraft` table serves "where are the planes now", and `positions` keeps the history for tracks.
+
 ```go
 // internal/live
 type PositionSource interface {
@@ -417,9 +419,9 @@ flowchart LR
 | M2 | Core API | Airports, airlines, routes, nearby, search, pagination, openapi.yaml |
 | M3 | Frontend base | Globe with route arcs, tables, airport and airline pages |
 | M4 | Connections + charts | Connection search (SQL recursive CTE vs in-memory graph, benchmarked), stats endpoints, charts, a network overview for the globe, an in-process data cache with ETags, Prometheus metrics with Grafana dashboards (opt-in Compose profile), an API load test (k6 in TypeScript, results in the M4 report). **v0.1.0** |
-| M5 | Live ingestion | `PositionSource`, replay source, poller, partitions and retention, poll_runs |
+| M5 | Live ingestion | `PositionSource`, simulated replay source, poller (advisory lock, adaptive pacing, backoff), daily partitions with 48 h retention, `poll_runs`, current-state `aircraft` table, `/live/status` and `/live/aircraft`, poller metrics and dashboard |
 | M6 | Live sources | OpenSky (OAuth2) + adsb.lol clients, adaptive pacing, 429 handling |
-| M7 | Live UI | LISTEN/NOTIFY → SSE hub, aircraft on globe, tracks, live charts. **v0.2.0** |
+| M7 | Live UI | LISTEN/NOTIFY → SSE hub (`/live/stream`), aircraft on globe, tracks, live charts. **v0.2.0** |
 | M8 | Polish | README with architecture and screenshots, docs. (Prometheus and Grafana moved to M4.) |
 
 **Where subagents help**
