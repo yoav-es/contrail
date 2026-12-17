@@ -21,6 +21,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Compose `poller` service, a Prometheus `poller` scrape job and a
   "Live ingestion" Grafana dashboard; `/live/aircraft` in the k6 mix.
 - M5 module explainer and report.
+- Real live sources (M6): `adsblol` (adsb.lol, ODbL; a circle of up to
+  250 nm, its own daily request budget) and `opensky` (OAuth2 client
+  credentials, credit-aware pacing; built and tested against fakes only,
+  because OpenSky's terms require a written agreement for automated use).
+- Privacy filter: aircraft in the FAA PIA and LADD programmes, or in a
+  local opt-out file, are never stored.
+- Recorded replay: `LIVE_RECORD=true` saves filtered snapshots locally,
+  and `LIVE_SOURCE=recorded` plays them back.
+- Poller metrics for upstream requests, privacy drops, the privacy lists
+  and recording, with new Live ingestion dashboard panels.
+- M6 spec, module explainer and report.
 
 ### Changed
 - `LIVE_POLL_INTERVAL` now defaults to `60s` (was `30s`), halving disk use
