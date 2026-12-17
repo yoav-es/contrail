@@ -12,7 +12,7 @@ import (
 type Pacing struct {
 	Interval       time.Duration // LIVE_POLL_INTERVAL
 	MaxBackoff     time.Duration // LIVE_MAX_BACKOFF
-	CreditsPerPoll int           // LIVE_CREDITS_PER_POLL
+	CreditsPerPoll int           // LIVE_CREDITS_PER_POLL, or the source's cost (New resolves 0)
 }
 
 // Pacing limits.

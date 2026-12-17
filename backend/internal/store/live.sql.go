@@ -30,6 +30,27 @@ func (q *Queries) CountPollRunsSince(ctx context.Context, since pgtype.Timestamp
 	return i, err
 }
 
+const countSourcePollRunsSince = `-- name: CountSourcePollRunsSince :one
+SELECT count(*)::int8
+FROM poll_runs
+WHERE source = $1::text
+  AND started_at >= $2::timestamptz
+`
+
+type CountSourcePollRunsSinceParams struct {
+	Source string
+	Since  pgtype.Timestamptz
+}
+
+// Polls of one source since @since, whatever their status: the adsblol
+// source counts each as one request against its daily budget.
+func (q *Queries) CountSourcePollRunsSince(ctx context.Context, arg CountSourcePollRunsSinceParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countSourcePollRunsSince, arg.Source, arg.Since)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const getLatestPollRun = `-- name: GetLatestPollRun :one
 SELECT source, finished_at
 FROM poll_runs

@@ -40,6 +40,14 @@ SELECT count(*)::int8                               AS polls,
 FROM poll_runs
 WHERE started_at > @since::timestamptz;
 
+-- name: CountSourcePollRunsSince :one
+-- Polls of one source since @since, whatever their status: the adsblol
+-- source counts each as one request against its daily budget.
+SELECT count(*)::int8
+FROM poll_runs
+WHERE source = @source::text
+  AND started_at >= @since::timestamptz;
+
 -- name: ListLiveAircraftInBox :many
 -- Aircraft seen since @since inside the box, using the GiST index.
 -- A geography box has great-circle edges, not lines of latitude, so the
