@@ -141,7 +141,7 @@ licensing limits, deterministic.
 
 | Situation | Delay |
 |---|---|
-| Success | `LIVE_POLL_INTERVAL` (replay default 30 s) |
+| Success | `LIVE_POLL_INTERVAL` (default 60 s) |
 | Success, credits known | `max(interval, time to the daily credit reset / (credits / LIVE_CREDITS_PER_POLL))`: spread what's left over what's left of the day. The reset is 00:00 UTC. |
 | Error | exponential: `interval × 2^(n-1)` for the n-th consecutive failure, capped at `LIVE_MAX_BACKOFF` (default 10 min), with ±20% jitter |
 | Rate limited | `RetryAfter` if the source gave one (plus the same jitter), otherwise as Error, but never below 60 s |
@@ -165,12 +165,14 @@ and the process exits 0 within 5 s.
 - Creating and dropping are idempotent: two runs in a row do nothing the
   second time.
 - **Sizing:**
-  - About 2,000 aircraft in the default box × 2,880 polls a day (every 30 s)
-    is about 5.8 M position rows a day.
+  - About 2,000 aircraft in the default box × 1,440 polls a day (every 60 s)
+    is about 2.9 M position rows a day.
   - At about 200 B a row with indexes (measured in M5), that's about
-    1.2 GB a day. With 48 h retention and daily partitions, 2.3–3.5 GB sit
-    on disk (up to nearly 3 days just before a drop). The first estimate of
-    1–1.5 GB was low. `LIVE_POLL_INTERVAL=60s` halves it.
+    0.6 GB a day. With 48 h retention and daily partitions, 1.2–1.8 GB sit
+    on disk (up to nearly 3 days just before a drop).
+  - The default was 30 s during M5 (2.3–3.5 GB); it moved to 60 s to keep
+    the laptop's disk use down. Aircraft move about 14 km between polls at
+    cruise speed, which the UI can smooth.
   - Real trackers tier their storage (hot, downsampled, cold); this project
     keeps only the hot tier.
 
@@ -179,7 +181,7 @@ and the process exits 0 within 5 s.
 |---|---|---|
 | `LIVE_SOURCE` | `replay` | Position source |
 | `LIVE_BBOX` | `-25,10,65,72` | Area polled: `minLon,minLat,maxLon,maxLat` (Europe and the Middle East) |
-| `LIVE_POLL_INTERVAL` | `30s` | Base delay between polls |
+| `LIVE_POLL_INTERVAL` | `60s` | Base delay between polls |
 | `LIVE_FETCH_TIMEOUT` | `20s` | Per-poll timeout |
 | `LIVE_MAX_BACKOFF` | `10m` | Backoff cap |
 | `LIVE_CREDITS_PER_POLL` | `4` | Credits one poll costs (used from M6) |

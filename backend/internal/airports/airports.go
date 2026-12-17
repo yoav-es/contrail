@@ -21,12 +21,23 @@ import (
 // Store is the subset of *store.Queries this package uses.
 type Store interface {
 	ListAirports(ctx context.Context, arg store.ListAirportsParams) ([]store.ListAirportsRow, error)
+	CountAirportMatches(ctx context.Context, arg store.CountAirportMatchesParams) (int32, error)
 	SearchAirports(ctx context.Context, arg store.SearchAirportsParams) ([]store.SearchAirportsRow, error)
+	SearchAirportsBroad(ctx context.Context, arg store.SearchAirportsBroadParams) ([]store.SearchAirportsBroadRow, error)
 	ListAirportsNearby(ctx context.Context, arg store.ListAirportsNearbyParams) ([]store.ListAirportsNearbyRow, error)
 	FindAirportByCode(ctx context.Context, code string) (store.FindAirportByCodeRow, error)
 	GetAirportStats(ctx context.Context, airportID int64) (store.GetAirportStatsRow, error)
 	ListAirportDestinations(ctx context.Context, arg store.ListAirportDestinationsParams) ([]store.ListAirportDestinationsRow, error)
 }
+
+// BroadMatches is the number of substring matches from which search
+// switches from SearchAirports (score every match, then sort) to
+// SearchAirportsBroad (walk the GiST indexes nearest-first). Both return
+// the same page, so this only affects speed. Measured through the API on
+// the full dataset: the plain query grows with the matches (~20 ms at
+// 800-1,500), the broad one stays at a fairly flat 18-25 ms.
+// See docs/specs/api-static.md, "Search performance".
+const BroadMatches = 800
 
 // Service answers airport queries.
 type Service struct{ db Store }
@@ -117,9 +128,9 @@ func (s *Service) search(ctx context.Context, p ListParams) (model.Page[model.Ai
 		}
 		arg.After, arg.AfterRank, arg.AfterScore, arg.AfterID = true, k.Rank, k.Score, k.ID
 	}
-	rows, err := s.db.SearchAirports(ctx, arg)
+	rows, err := s.searchRows(ctx, arg)
 	if err != nil {
-		return model.Page[model.AirportSummary]{}, fmt.Errorf("search airports: %w", err)
+		return model.Page[model.AirportSummary]{}, err
 	}
 	return model.Paginate(rows, p.Limit,
 		func(r store.SearchAirportsRow) model.AirportSummary {
@@ -131,6 +142,37 @@ func (s *Service) search(ctx context.Context, p ListParams) (model.Page[model.Ai
 		func(r store.SearchAirportsRow) string {
 			return cursor.Encode(kindSearch, searchKey{Rank: r.ExactRank, Score: r.NegScore, ID: r.ID})
 		}), nil
+}
+
+// searchRows runs whichever search query is faster for this term: a cheap
+// capped count first, then the plain or the broad query. Both return the
+// same rows in the same order, so the caller can't tell which one ran.
+func (s *Service) searchRows(ctx context.Context, arg store.SearchAirportsParams) ([]store.SearchAirportsRow, error) {
+	n, err := s.db.CountAirportMatches(ctx, store.CountAirportMatchesParams{
+		Pattern: arg.Pattern, Country: arg.Country, Types: arg.Types,
+		HasRoutes: arg.HasRoutes, Cap: BroadMatches,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("count airport matches: %w", err)
+	}
+	if n < BroadMatches {
+		rows, err := s.db.SearchAirports(ctx, arg)
+		if err != nil {
+			return nil, fmt.Errorf("search airports: %w", err)
+		}
+		return rows, nil
+	}
+	// The two generated types have identical fields, so Go converts between
+	// them directly: one set of params, one row type for the caller.
+	broad, err := s.db.SearchAirportsBroad(ctx, store.SearchAirportsBroadParams(arg))
+	if err != nil {
+		return nil, fmt.Errorf("search airports (broad): %w", err)
+	}
+	rows := make([]store.SearchAirportsRow, len(broad))
+	for i, r := range broad {
+		rows[i] = store.SearchAirportsRow(r)
+	}
+	return rows, nil
 }
 
 // NearbyParams are the validated inputs of GET /airports/nearby.

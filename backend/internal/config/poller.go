@@ -63,7 +63,7 @@ func PollerFromEnv(lookup func(string) (string, bool)) (Poller, error) {
 		def  string
 		dst  *time.Duration
 	}{
-		{"LIVE_POLL_INTERVAL", "30s", &cfg.PollInterval},
+		{"LIVE_POLL_INTERVAL", "60s", &cfg.PollInterval},
 		{"LIVE_FETCH_TIMEOUT", "20s", &cfg.FetchTimeout},
 		{"LIVE_MAX_BACKOFF", "10m", &cfg.MaxBackoff},
 		{"LIVE_RETENTION", "48h", &cfg.Retention},

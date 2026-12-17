@@ -22,6 +22,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
   "Live ingestion" Grafana dashboard; `/live/aircraft` in the k6 mix.
 - M5 module explainer and report.
 
+### Changed
+- `LIVE_POLL_INTERVAL` now defaults to `60s` (was `30s`), halving disk use
+  to about 1.2–1.8 GB at 48 h retention.
+- Airport search is about 10× faster for broad words such as "air" (~200 ms
+  to ~20 ms): a cheap probe picks between the plain query and a new
+  GiST-index walk (migration 00004). Results are unchanged.
+
 ### Fixed
 - Query strings that Go cannot parse (for example `bbox=1;2;3;4`) are now
   rejected with 400 on every endpoint, instead of having the bad pair
