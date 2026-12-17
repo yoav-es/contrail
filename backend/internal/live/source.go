@@ -18,7 +18,7 @@ import (
 // this interface, so the simulator (M5) and real feeds (M6) are
 // interchangeable.
 type PositionSource interface {
-	Name() string // "replay", later "opensky", "adsblol"
+	Name() string // "replay", "opensky", "adsblol" or "recorded"
 	// Fetch returns the aircraft inside area, boundaries inclusive.
 	Fetch(ctx context.Context, area BBox) (Snapshot, error)
 }
@@ -87,7 +87,40 @@ type State struct {
 	BaroAltitudeM, VelocityMS       *float64 // nil when unknown
 	HeadingDeg, VerticalRateMS      *float64
 	OnGround                        bool
-	ObservedAt                      time.Time // per state; may be older than Snapshot.ObservedAt
+	ObservedAt                      time.Time    // per state; may be older than Snapshot.ObservedAt
+	Privacy                         PrivacyFlags // set by sources that know it (adsb.lol); 0 otherwise
+}
+
+// PrivacyFlags marks aircraft whose owners opted out of public tracking
+// (docs/specs/live-sources.md §5). The poller never stores them.
+type PrivacyFlags uint8
+
+// Privacy programmes. iota counts up inside a const block, so these are
+// 1 and 2: one bit each, combined with |, tested with &.
+const (
+	PrivacyPIA  PrivacyFlags = 1 << iota // FAA Privacy ICAO Address programme
+	PrivacyLADD                          // FAA Limiting Aircraft Data Displayed
+)
+
+// Coster is an optional interface: a source whose polls cost credits
+// implements it, and the poller uses it for pacing unless
+// LIVE_CREDITS_PER_POLL is set. The poller checks with a type assertion,
+// src.(Coster), so sources without credits don't need the method.
+type Coster interface {
+	CreditsPerPoll(area BBox) int
+}
+
+// Filter decides which states may be stored. The poller applies it after
+// Valid and before recording and writing; reason is a short metric label
+// ("pia", "ladd", "optout") when ok is false.
+type Filter interface {
+	Keep(s State) (ok bool, reason string)
+}
+
+// Recorder stores snapshots after filtering, for recorded replay
+// (live-sources.md §6). An error is logged and counted, never fatal.
+type Recorder interface {
+	Record(ctx context.Context, snap Snapshot) error
 }
 
 var icao24Re = regexp.MustCompile(`^[0-9a-f]{6}$`)
@@ -116,18 +149,26 @@ func (e *RateLimitError) Error() string {
 // type can customise how errors.Is compares by having this method.
 func (e *RateLimitError) Is(target error) bool { return target == ErrRateLimited }
 
-// ErrNotImplemented is returned for sources planned for a later milestone.
-var ErrNotImplemented = errors.New("not implemented until M6")
+// Source names (LIVE_SOURCE).
+const (
+	SourceReplay   = "replay"   // the simulator (M5)
+	SourceOpenSky  = "opensky"  // OpenSky Network REST API
+	SourceADSBLol  = "adsblol"  // adsb.lol REST API
+	SourceRecorded = "recorded" // playback of local recordings
+)
 
-// CheckSourceName validates LIVE_SOURCE: "replay" works, "opensky" and
-// "adsblol" are known but wrap ErrNotImplemented, anything else is unknown.
+// CheckSourceName validates LIVE_SOURCE.
 func CheckSourceName(name string) error {
 	switch name {
-	case "replay":
+	case SourceReplay, SourceOpenSky, SourceADSBLol, SourceRecorded:
 		return nil
-	case "opensky", "adsblol":
-		return fmt.Errorf("LIVE_SOURCE=%s: %w", name, ErrNotImplemented)
 	default:
-		return fmt.Errorf("LIVE_SOURCE %q: want replay, opensky or adsblol", name)
+		return fmt.Errorf("LIVE_SOURCE %q: want replay, opensky, adsblol or recorded", name)
 	}
+}
+
+// Simulated reports whether a source's data is not live now: the
+// simulator and recorded playback (/live/status "simulated").
+func Simulated(source string) bool {
+	return source == SourceReplay || source == SourceRecorded
 }

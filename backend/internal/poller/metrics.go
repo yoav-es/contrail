@@ -2,6 +2,7 @@ package poller
 
 import (
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -24,7 +25,17 @@ type Metrics struct {
 	dropped     *prometheus.CounterVec
 	partitions  prometheus.Gauge
 	lockHeld    prometheus.Gauge
+
+	// live-sources.md §8
+	upstream    *prometheus.CounterVec
+	privacy     *prometheus.CounterVec
+	listSize    *prometheus.GaugeVec
+	listUpdated *prometheus.GaugeVec // no labels: a Vec so it is absent until set
+	recordings  *prometheus.CounterVec
 }
+
+// Privacy drop reasons (privacy.Reason*), for the series created up front.
+var privacyReasons = []string{"pia", "ladd", "optout"}
 
 // Drop reasons for contrail_poller_states_dropped_total.
 const (
@@ -78,10 +89,31 @@ func NewMetrics(source string) *Metrics {
 			Name: "contrail_poller_lock_held",
 			Help: "1 while this process holds the poller advisory lock.",
 		}),
+		upstream: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "contrail_poller_upstream_requests_total",
+			Help: "HTTP requests to a provider, by source and status code (error for transport errors).",
+		}, []string{"source", "code"}),
+		privacy: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "contrail_poller_privacy_dropped_total",
+			Help: "States dropped by the privacy filter, by source and reason (pia, ladd, optout).",
+		}, []string{"source", "reason"}),
+		listSize: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "contrail_poller_privacy_list_size",
+			Help: "Entries on the pia or ladd privacy list.",
+		}, []string{"list"}),
+		listUpdated: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "contrail_poller_privacy_list_updated_timestamp_seconds",
+			Help: "Unix time of the last successful privacy list refresh.",
+		}, nil),
+		recordings: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "contrail_poller_recorded_snapshots_total",
+			Help: "Snapshots written by the recorder, by result (ok, error).",
+		}, []string{"result"}),
 	}
 	m.reg.MustRegister(
 		m.polls, m.duration, m.aircraft, m.lastSuccess, m.nextDelay, m.credits,
 		m.rows, m.dropped, m.partitions, m.lockHeld,
+		m.upstream, m.privacy, m.listSize, m.listUpdated, m.recordings,
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 	)
@@ -95,6 +127,11 @@ func NewMetrics(source string) *Metrics {
 	m.rows.WithLabelValues("aircraft")
 	m.dropped.WithLabelValues(DropInvalid)
 	m.dropped.WithLabelValues(DropNoPartition)
+	for _, r := range privacyReasons {
+		m.privacy.WithLabelValues(source, r)
+	}
+	m.recordings.WithLabelValues("ok")
+	m.recordings.WithLabelValues("error")
 	return m
 }
 
@@ -158,4 +195,65 @@ func (m *Metrics) setLock(held bool) {
 		v = 1
 	}
 	m.lockHeld.Set(v)
+}
+
+// Transport wraps base (nil: http.DefaultTransport) so that every request
+// through it counts in contrail_poller_upstream_requests_total under
+// source. cmd/poller builds the sources' HTTP clients with it. On a nil
+// *Metrics it returns base unchanged.
+func (m *Metrics) Transport(source string, base http.RoundTripper) http.RoundTripper {
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	if m == nil {
+		return base
+	}
+	return countingTransport{base: base, count: m.upstream, source: source}
+}
+
+// countingTransport is an http.RoundTripper, the interface an http.Client
+// sends its requests through: wrapping one is how Go adds behaviour to
+// every request (here a counter) without touching the code making them.
+type countingTransport struct {
+	base   http.RoundTripper
+	count  *prometheus.CounterVec
+	source string
+}
+
+func (t countingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.base.RoundTrip(req)
+	code := "error"
+	if err == nil {
+		code = strconv.Itoa(resp.StatusCode)
+	}
+	t.count.WithLabelValues(t.source, code).Inc()
+	return resp, err
+}
+
+// PrivacyListsUpdated records a successful privacy list refresh; it fits
+// privacy.ListsConfig.OnUpdate.
+func (m *Metrics) PrivacyListsUpdated(pia, ladd int, at time.Time) {
+	if m == nil {
+		return
+	}
+	m.listSize.WithLabelValues("pia").Set(float64(pia))
+	m.listSize.WithLabelValues("ladd").Set(float64(ladd))
+	m.listUpdated.WithLabelValues().Set(float64(at.Unix()))
+}
+
+func (m *Metrics) privacyDrop(source, reason string, n int) {
+	if m != nil && n > 0 {
+		m.privacy.WithLabelValues(source, reason).Add(float64(n))
+	}
+}
+
+func (m *Metrics) recorded(ok bool) {
+	if m == nil {
+		return
+	}
+	result := "ok"
+	if !ok {
+		result = "error"
+	}
+	m.recordings.WithLabelValues(result).Inc()
 }

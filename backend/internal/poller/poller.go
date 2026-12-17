@@ -1,7 +1,9 @@
 // Package poller runs the live ingestion loop (docs/specs/live-ingestion.md
-// §3-§4): fetch from a PositionSource, store the snapshot in one
-// transaction, pace the next poll, and keep the positions partitions and
-// retention in order. cmd/poller wires it to the environment.
+// §3-§4): fetch from a PositionSource, drop what may not be stored
+// (docs/specs/live-sources.md §5), optionally record it (§6), store the
+// snapshot in one transaction, pace the next poll, and keep the positions
+// partitions and retention in order. cmd/poller wires it to the
+// environment.
 package poller
 
 import (
@@ -23,11 +25,19 @@ const RetentionEvery = time.Hour
 // Config configures a Poller. Source, Pacing and FetchTimeout are
 // required; the rest have defaults.
 type Config struct {
-	Source       live.PositionSource
-	BBox         live.BBox
+	Source live.PositionSource
+	BBox   live.BBox
+	// Pacing.CreditsPerPoll 0 means automatic: the source's
+	// live.Coster for BBox if it has one, else 1.
 	Pacing       Pacing
 	FetchTimeout time.Duration
 	Retention    time.Duration
+
+	// Filter, if set, drops states that may not be stored (privacy).
+	Filter live.Filter
+	// Recorder, if set, gets every snapshot after filtering. Its errors
+	// are logged and counted, never fatal.
+	Recorder live.Recorder
 
 	Clock   clock.Clock    // default clock.Real
 	Metrics *Metrics       // nil records nothing
@@ -69,6 +79,7 @@ func New(db DB, cfg Config) *Poller {
 	if cfg.Jitter == nil {
 		cfg.Jitter = func() float64 { return rand.Float64()*2 - 1 }
 	}
+	cfg.Pacing.CreditsPerPoll = creditsPerPoll(cfg.Pacing.CreditsPerPoll, cfg.Source, cfg.BBox)
 	return &Poller{db: db, cfg: cfg, pacer: newPacer(cfg.Pacing, cfg.Jitter)}
 }
 
@@ -134,6 +145,22 @@ func (p *Poller) Run(ctx context.Context) error {
 	}
 }
 
+// creditsPerPoll resolves the automatic setting (live-sources.md §4). The
+// type assertion src.(live.Coster) asks whether the value in the interface
+// also has the Coster method; ok is false, not a panic, when it doesn't.
+func creditsPerPoll(configured int, src live.PositionSource, area live.BBox) int {
+	if configured > 0 {
+		return configured
+	}
+	if c, ok := src.(live.Coster); ok {
+		return max(1, c.CreditsPerPoll(area))
+	}
+	return 1
+}
+
+// CreditsPerPoll is what pacing assumes one poll costs.
+func (p *Poller) CreditsPerPoll() int { return p.cfg.Pacing.CreditsPerPoll }
+
 func (p *Poller) retention(ctx context.Context) {
 	res, err := RunRetention(ctx, p.db, p.cfg.Clock.Now(), p.cfg.Retention)
 	if err != nil {
@@ -148,6 +175,54 @@ func (p *Poller) retention(ctx context.Context) {
 			"created", res.Created, "dropped", res.Dropped,
 			"poll_runs_deleted", res.PollRunsDeleted, "aircraft_deleted", res.AircraftDeleted,
 			"partitions", res.Partitions)
+	}
+}
+
+// screen keeps the states that may be stored: valid ones (live.State.Valid)
+// that the filter keeps. It counts the privacy drops by reason and
+// returns how many were invalid. The snapshot is copied, not changed in
+// place: the source may still own its slice.
+func (p *Poller) screen(ctx context.Context, src string, snap live.Snapshot) (live.Snapshot, int) {
+	kept := make([]live.State, 0, len(snap.States))
+	invalid := 0
+	var dropped map[string]int
+	for _, s := range snap.States {
+		if !s.Valid() {
+			invalid++
+			continue
+		}
+		if p.cfg.Filter != nil {
+			if ok, reason := p.cfg.Filter.Keep(s); !ok {
+				if dropped == nil {
+					dropped = map[string]int{}
+				}
+				dropped[reason]++
+				continue
+			}
+		}
+		kept = append(kept, s)
+	}
+	for reason, n := range dropped {
+		p.cfg.Metrics.privacyDrop(src, reason, n)
+	}
+	if len(dropped) > 0 {
+		// Counts only: the addresses themselves are never logged.
+		p.cfg.Log.DebugContext(ctx, "privacy filter", "dropped", dropped)
+	}
+	snap.States = kept
+	return snap, invalid
+}
+
+// record passes snap to the recorder, if any. A failure is logged and
+// counted; the poll goes on.
+func (p *Poller) record(ctx context.Context, snap live.Snapshot) {
+	if p.cfg.Recorder == nil {
+		return
+	}
+	err := p.cfg.Recorder.Record(ctx, snap)
+	p.cfg.Metrics.recorded(err == nil)
+	if err != nil {
+		p.cfg.Log.WarnContext(ctx, "recording failed", "err", err)
 	}
 }
 
@@ -169,8 +244,12 @@ func (p *Poller) Poll(ctx context.Context) Report {
 
 	var r Report
 	if err == nil {
+		var invalid int
+		snap, invalid = p.screen(ctx, src, snap)
+		p.record(ctx, snap)
 		var w writeResult
 		w, err = writeSnapshot(ctx, p.db, src, started, finished, snap)
+		w.invalid += invalid
 		if ctx.Err() != nil {
 			return Report{Err: ctx.Err()}
 		}

@@ -58,7 +58,7 @@ func (s *Service) Status(ctx context.Context) (model.LiveStatus, error) {
 		return out, fmt.Errorf("latest poll: %w", err)
 	}
 	out.Source = &latest.Source
-	out.Simulated = latest.Source == "replay"
+	out.Simulated = Simulated(latest.Source)
 	out.LastPollAt = utc(latest.FinishedAt)
 
 	out.State = "down" // until a success says otherwise

@@ -66,9 +66,9 @@ flowchart LR
 |---|---|---|---|
 | Airports, countries, regions | OurAirports | Public domain (verify in M1) | Maintained, better than OpenFlights airports |
 | Airlines, routes, aircraft types | OpenFlights | ODbL: attribution + share-alike on the DB | Routes frozen ~2014, labeled "historical network" in the UI |
-| Live positions (primary) | OpenSky REST | Non-commercial, attribution; 4000 credits/day registered, OAuth2 client credentials | Credentials in `.env` only |
-| Live positions (fallback) | adsb.lol | Open data; no fixed limit published today | May require a key later |
-| Live positions (default for dev/test) | Replay files | Ours | Recorded responses, zero quota used |
+| Live positions (the real source we run) | adsb.lol | ODbL 1.0: attribution; 500 requests/day per IP without a key | A circle of up to 250 nm per request, so one region at a time |
+| Live positions (built, not run) | OpenSky REST | Research and non-commercial; **automated or operational use needs a prior written agreement** (decided in M6, 2026-12-17) | Client tested against fakes only; credentials in `.env` only |
+| Live positions (default for dev/test) | Simulated replay, or local recordings | Ours | Zero quota used |
 
 **Attribution:** the ODbL and OpenSky attributions go in the app footer and the README.
 
@@ -420,7 +420,7 @@ flowchart LR
 | M3 | Frontend base | Globe with route arcs, tables, airport and airline pages |
 | M4 | Connections + charts | Connection search (SQL recursive CTE vs in-memory graph, benchmarked), stats endpoints, charts, a network overview for the globe, an in-process data cache with ETags, Prometheus metrics with Grafana dashboards (opt-in Compose profile), an API load test (k6 in TypeScript, results in the M4 report). **v0.1.0** |
 | M5 | Live ingestion | `PositionSource`, simulated replay source, poller (advisory lock, adaptive pacing, backoff), daily partitions with 48 h retention, `poll_runs`, current-state `aircraft` table, `/live/status` and `/live/aircraft`, poller metrics and dashboard |
-| M6 | Live sources | OpenSky (OAuth2) + adsb.lol clients, adaptive pacing, 429 handling |
+| M6 | Live sources | OpenSky (OAuth2) + adsb.lol clients, credit-aware pacing, 429 handling, privacy filter (PIA/LADD, opt-out file), recorded replay. Spec: `docs/specs/live-sources.md` |
 | M7 | Live UI | LISTEN/NOTIFY → SSE hub (`/live/stream`), aircraft on globe, tracks, live charts. **v0.2.0** |
 | M8 | Polish | README with architecture and screenshots, docs. (Prometheus and Grafana moved to M4.) |
 
