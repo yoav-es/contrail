@@ -28,8 +28,8 @@ const deadURL = "http://127.0.0.1:1"
 // Placeholder credentials (never real ones).
 const (
 	dummyClientID     = "dummy1-client"
-	dummyClientSecret = "dummy1-secret-7f3a9c2e"
-	dummyADSBKey      = "dummy2-adsblol-key-9c1e4b"
+	dummyClientSecret = "dummy1-secret-placeholder"  // gitleaks:allow (fake test value)
+	dummyADSBKey      = "dummy2-adsblol-placeholder" // gitleaks:allow (fake test value)
 )
 
 // --- OpenSky ---

@@ -1,0 +1,4 @@
+# Known false positives: test placeholders (never real credentials) in a
+# commit of the M6 branch, replaced with low-entropy values afterwards.
+5fcd66b2fec1f4b4a543da9b7eab1c1f02a38599:backend/test/e2e/fakeproviders_test.go:generic-api-key:31
+5fcd66b2fec1f4b4a543da9b7eab1c1f02a38599:backend/test/e2e/fakeproviders_test.go:generic-api-key:32
