@@ -3,7 +3,8 @@
 **Context:** the M4 load test showed `/airports?q` as the slowest endpoint
 (p95 ~200 ms). Spec: [api-static.md](../specs/api-static.md), "Search
 performance". These numbers are the baseline for the planned control-group
-comparison at the end of the milestones.
+comparison at the end of the milestones, now done:
+[perf-control-group.md](perf-control-group.md).
 
 ## Cause
 - A search ranks every matching airport by trigram similarity, then keeps

@@ -6,6 +6,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- A control-group report on airport search
+  (`docs/reports/perf-control-group.md`): the code before the fix and
+  v1.0.0 measured side by side, with `scripts/perf/airport_search.py`.
+- A social preview image for the repo (`docs/images/social-preview.png`),
+  made by `scripts/screenshots/social_preview.py`.
+
 ## [1.0.0] - 2026-12-17
 
 ### Added

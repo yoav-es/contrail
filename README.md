@@ -137,6 +137,8 @@ and add `--no-deps` to the k6 `run`.
 
 **Screenshots:** `scripts/screenshots/run.sh` retakes the images above from
 the running stack, in the Playwright Docker image (WebGL on the CPU).
+`python scripts/screenshots/social_preview.py` then makes the repo's social
+preview image from the Live shot.
 
 **Linux note:** the poller runs as the distroless `nonroot` user, so with
 `LIVE_RECORD=true` on Linux the `./data/live` folder must be writable by
