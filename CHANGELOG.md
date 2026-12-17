@@ -6,6 +6,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-17
+
 ### Added
 - `docs/ARCHITECTURE.md` (the processes, package layers, data flows,
   failure modes, observability and testing) and `docs/DECISIONS.md`
@@ -162,6 +164,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Secret scanning runs the gitleaks CLI over the full history instead of the
   gitleaks GitHub Action.
 
-[Unreleased]: https://github.com/yoav-es/contrail/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/yoav-es/contrail/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/yoav-es/contrail/compare/v0.2.0...v1.0.0
 [0.2.0]: https://github.com/yoav-es/contrail/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/yoav-es/contrail/releases/tag/v0.1.0
