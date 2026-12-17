@@ -444,7 +444,7 @@ I'll tell you the expected cost before starting any of them.
 2. **Chart library:** Recharts
 3. **Router:** standard library `net/http`
 4. **Spec-first OpenAPI:** yes
-5. **Live region default:** Europe + Middle East
+5. **Live region default:** Europe + Middle East until M7; since then the whole world, with each visitor choosing an area (see `docs/DECISIONS.md` #20)
 6. **Repo:** a **public** monorepo named `contrail`, with gitleaks in CI and GitHub push protection for secrets
 
 ---

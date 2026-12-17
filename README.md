@@ -1,40 +1,119 @@
 # Contrail
 
-Flight routes on an interactive 3D globe, with tables and charts, backed by
-PostgreSQL + PostGIS, and a Live page with aircraft positions pushed to the
-browser as they change. Go backend, React + TypeScript frontend, Docker
-Compose.
+**Flight routes and live aircraft on an interactive 3D globe.** A Go backend
+on PostgreSQL + PostGIS, a React + TypeScript frontend, and Docker Compose.
 
-> Status: in development (M7 of 8). See [docs/PLAN.md](docs/PLAN.md).
+![Live aircraft over the Atlantic, inside a 2,000 km area](docs/images/live.png)
 
-- **Explore, airports, airlines, connections, stats:** the OpenFlights route
-  network on a globe, with tables and charts.
-- **Live** (`/live`): aircraft on the globe, moving smoothly between polls,
-  pushed over Server-Sent Events. Click the Earth (or pick a preset) to see
-  everything within a radius. Simulated by default; real data from adsb.lol
-  on request (see below).
+- **Explore the route network:** about 66,000 routes between 3,270
+  airports (OpenFlights), drawn as arcs from any airport, with pages for
+  49,000 airports (OurAirports) and 6,000 airlines.
+- **Find connections:** paths with up to two stops between any two
+  airports, with distances, detour factors and the airlines on each leg.
+- **Stats:** the busiest airports and the route-distance distribution, as
+  charts with data tables.
+- **Live:** aircraft positions pushed to the browser over Server-Sent
+  Events, drawn as plane silhouettes coloured by altitude, and moving
+  smoothly between polls. Click the Earth to see everything within a radius.
+  Simulated by default; real data from [adsb.lol](https://adsb.lol/) on
+  request.
 
-## Run it
+| Explore | Connections |
+|---|---|
+| ![Routes from Tel Aviv](docs/images/explore.png) | ![Paths from TLV to JFK](docs/images/connections.png) |
+| **Live: one aircraft** | **Grafana: live ingestion** |
+| ![An aircraft's details and track](docs/images/live-aircraft.png) | ![The live ingestion dashboard](docs/images/grafana-live.png) |
+| **Airport** | **Stats** |
+| ![Tel Aviv's airport page](docs/images/airport.png) | ![Network statistics](docs/images/stats.png) |
+
+## Try it
+
+Needs Docker with Compose.
 
 ```sh
-cp .env.example .env        # then edit the values
-docker compose up --build
+cp .env.example .env              # set the passwords
+docker compose up -d --build      # first start downloads and imports the datasets
 ```
 
-- Web: http://localhost:3000
-- API: http://localhost:8080/api/v1/healthz
+- **App:** http://localhost:3000 (the Live page is at `/live`)
+- **API:** http://localhost:8080/api/v1/healthz; the contract is
+  [`api/openapi.yaml`](api/openapi.yaml)
+- **Dashboards (optional):** `docker compose --profile observability up -d`,
+  then Grafana at http://localhost:3001
+
+Real live data instead of the simulator (adsb.lol serves a 250 nm circle):
+
+```sh
+LIVE_SOURCE=adsblol LIVE_BBOX=31.5,29.5,37.5,34.5 docker compose up -d --no-deps poller
+```
+
+## How it's built
+
+```mermaid
+flowchart LR
+    OA[OurAirports + OpenFlights] --> IMP[importer] --> DB[(PostgreSQL<br/>+ PostGIS)]
+    SRC[adsb.lol / replay simulator] --> POL[poller] -- "write tx + pg_notify" --> DB
+    DB -- "queries, LISTEN" --> API[api: REST + SSE hub]
+    B[Browser] --> WEB[web: nginx] --> API
+```
+
+A **modular monolith split by workload**: one Go module and one database,
+run as processes that each do one job. The api and the poller never call
+each other; the poller commits each poll and signals the API with
+`pg_notify`. Full picture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+**Some of the decisions** (all 23, with alternatives and costs, in
+[docs/DECISIONS.md](docs/DECISIONS.md)):
+
+- **Go's standard library router, pgx and sqlc:** SQL stays SQL and is
+  checked at build time; no ORM, no framework.
+- **Spec-first API:** the web types are generated from `openapi.yaml`, and
+  CI fails if the code drifts from the contract.
+- **One database read per poll, a filter per client:** the stream hub
+  holds an immutable *picture* (every aircraft's latest position, read
+  once per poll) behind an `atomic.Pointer`, filters it in
+  memory per client, and drops a client that falls behind instead of
+  slowing everyone down.
+- **SSE with whole snapshots:** plain HTTP through nginx, automatic
+  reconnects, and a missed event loses nothing.
+- **Collect everything, view a part:** the poller collects as wide as its
+  source allows; each visitor picks a point and radius.
+- **Privacy before storage:** aircraft in the FAA's PIA and LADD
+  programmes (and a local opt-out list) are dropped before anything is
+  written.
+- **Licences respected:** OpenSky's terms require a written agreement for
+  automated use, so its client is built and tested but not run.
+
+## Quality
+
+- **Tests at every level:** over 180 Go test functions (unit tests, integration
+  tests on a real PostGIS via Testcontainers, and 30 end-to-end tests that
+  run the real binaries) and 19 web test files (Vitest + Testing Library).
+- **Tests from the spec:** each feature has a written spec, and its
+  black-box e2e tests were written from that spec alone, without seeing
+  the implementation (an independent tester per feature).
+- **CI on every push and tag:** gitleaks, `go vet`, golangci-lint,
+  `go test -race`, the web lint, typecheck, tests and build, contract
+  checks (Redocly, generated types, `sqlc diff`), image builds and
+  Conventional Commits.
+- **Measured, not guessed:** broad airport searches went from ~200 ms to
+  ~20 ms after a profiled change
+  ([report](docs/reports/perf-airport-search.md)); k6 load tests stream
+  into Grafana.
+- **Observability:** Prometheus metrics on separate ports and six Grafana
+  dashboards generated from code.
 
 ## Develop
 
 ```sh
-# Backend (needs Go and Docker for integration tests)
+# Backend (needs Go and Docker for the integration tests)
 cd backend
 go test -short ./...        # unit tests only
-go test ./...               # + integration tests (starts PostGIS via Testcontainers)
-# On Windows, set the Docker address first, or parallel container starts can fail:
+go test ./...               # + integration and e2e tests (Testcontainers)
+# On Windows, set the Docker address first:
 #   export DOCKER_HOST=npipe:////./pipe/docker_engine
 
-# Regenerate code after changing the contract (CI checks both are up to date)
+# Regenerate code after changing the contract (CI checks both)
 docker run --rm -v "$(pwd -W):/src" -w /src sqlc/sqlc:1.31.1 generate   # from backend/
 npm run gen:api                                                       # from web/
 
@@ -42,55 +121,59 @@ npm run gen:api                                                       # from web
 cd web
 npm install
 npm run dev                 # http://localhost:5173, proxies /api to :8080
+npm run dev:mock            # no backend needed: a mock API and a fake live fleet
 ```
 
-## Metrics, dashboards and load tests
-
-Optional; the normal stack doesn't start these.
+**Load tests** (k6, TypeScript, results in Grafana):
 
 ```sh
-docker compose --profile observability up -d     # Prometheus + Grafana
-# Grafana:    http://localhost:3001  (dashboards in the "Contrail" folder)
-# Prometheus: http://localhost:9090
-
-# Load test (k6, TypeScript), results streamed live to Grafana:
 docker compose --profile observability run --rm k6 run -o opentelemetry /scripts/static.ts
 docker compose --profile observability run --rm k6 run -o opentelemetry -e SCENARIO=stress /scripts/static.ts
 ```
 
-On Git Bash for Windows, prefix the `run` commands with `MSYS_NO_PATHCONV=1`,
-or `/scripts/...` is rewritten into a Windows path.
+On Git Bash for Windows, prefix these with `MSYS_NO_PATHCONV=1`. To compare
+API settings (e.g. `CACHE_ENABLED=false`), restart the api with them first
+and add `--no-deps` to the k6 `run`.
 
-To compare API settings (e.g. `CACHE_ENABLED=false`), restart the api with
-them first and add `--no-deps` to the k6 `run`. Without it, `compose run`
-"fixes" the api back to the settings in `.env` before the test starts.
+**Screenshots:** `scripts/screenshots/run.sh` retakes the images above from
+the running stack, in the Playwright Docker image (WebGL on the CPU).
 
-Dashboards are generated by `observability/grafana/gen_dashboards.py`.
+**Linux note:** the poller runs as the distroless `nonroot` user, so with
+`LIVE_RECORD=true` on Linux the `./data/live` folder must be writable by
+uid 65532. Docker Desktop doesn't need this.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `backend/` | Go module: `cmd/` (binaries) and `internal/` (packages) |
+| `backend/` | Go module: `cmd/` (the binaries) and `internal/` (packages) |
 | `web/` | React + TypeScript (Vite) |
-| `api/openapi.yaml` | API contract |
+| `api/openapi.yaml` | The API contract |
 | `observability/` | Prometheus config, Grafana provisioning and dashboards |
-| `loadtest/` | k6 load tests (TypeScript) |
-| `docs/PLAN.md` | Architecture and milestones |
-| `docs/modules/` | One short explainer per module |
+| `loadtest/` | k6 load tests |
+| `scripts/screenshots/` | The README screenshots, as code |
+| `docs/ARCHITECTURE.md`, `docs/DECISIONS.md` | How it fits together, and why |
+| `docs/specs/` | The behaviour contracts the code and tests follow |
+| `docs/modules/`, `docs/reports/` | An explainer and a report per milestone |
 | `CONTRIBUTING.md` | Commit, PR and release rules |
 
 ## Data and attribution
 
-- Airports: [OurAirports](https://ourairports.com/data/) (public domain).
-- Airlines, routes, aircraft types: [OpenFlights](https://openflights.org/data) (ODbL).
-- Live positions: [adsb.lol](https://adsb.lol/), data under ODbL 1.0.
-- The live layer defaults to a simulator (`LIVE_SOURCE=replay`), so nothing
-  calls an external API unless you choose to. For real data:
-  `LIVE_SOURCE=adsblol LIVE_BBOX=31.5,29.5,37.5,34.5` (adsb.lol covers a
-  250 nm circle).
+- **Airports:** [OurAirports](https://ourairports.com/data/), public domain.
+- **Airlines, routes, aircraft types:**
+  [OpenFlights](https://openflights.org/data), ODbL. Routes are historical
+  (~2014).
+- **Live positions:** [adsb.lol](https://adsb.lol/), ODbL 1.0. The live
+  layer defaults to a simulator (`LIVE_SOURCE=replay`), so nothing calls
+  an external API unless you choose to.
 - **The OpenSky Network:** a client is included and tested against fakes,
   but OpenSky's terms require a written agreement for any automated use of
-  its REST API. Only run `LIVE_SOURCE=opensky` if you have one. See
-  `docs/specs/live-sources.md`.
-- Aircraft in the FAA's PIA and LADD privacy programmes are never stored.
+  its REST API. Only run `LIVE_SOURCE=opensky` if you have one (see
+  [docs/specs/live-sources.md](docs/specs/live-sources.md)).
+- **Privacy:** aircraft in the FAA's PIA and LADD programmes are never
+  stored.
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). The datasets keep their own
+licences, listed above.

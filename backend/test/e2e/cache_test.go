@@ -160,11 +160,9 @@ func TestHTTPCaching(t *testing.T) {
 	})
 }
 
-// TestHTTPCachingETagLists covers the If-None-Match forms that depend on
-// the matcher of task T1 (lists, weak validators, malformed entries).
+// TestHTTPCachingETagLists covers the If-None-Match forms beyond an exact
+// match: lists, weak validators and malformed entries.
 func TestHTTPCachingETagLists(t *testing.T) {
-	t.Skip("pending task T1: docs/tasks/T1-etag-match.md")
-
 	_, dsn := startDB(t, testdb.WithFixture("static_small"))
 	a := newAPI(startAPI(t, dsn))
 	waitReady(t, a)

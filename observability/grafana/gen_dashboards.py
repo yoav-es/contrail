@@ -15,8 +15,9 @@ OUT = Path(__file__).parent / "dashboards"
 DS = {"type": "prometheus", "uid": "prometheus"}
 
 
-def ts(title, targets, unit="short", w=12, h=8, stack=False, desc=""):
-    """A time-series panel. targets: list of (PromQL, legend)."""
+def ts(title, targets, unit="short", w=12, h=8, stack=False, desc="", colours=None):
+    """A time-series panel. targets: list of (PromQL, legend).
+    colours: optional {series name: colour}, so a meaning keeps its colour."""
     return {
         "type": "timeseries",
         "title": title,
@@ -32,7 +33,11 @@ def ts(title, targets, unit="short", w=12, h=8, stack=False, desc=""):
                     "stacking": {"mode": "normal" if stack else "none"},
                 },
             },
-            "overrides": [],
+            "overrides": [
+                {"matcher": {"id": "byName", "options": name},
+                 "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": c}}]}
+                for name, c in (colours or {}).items()
+            ],
         },
         "options": {
             "legend": {"displayMode": "table", "placement": "bottom", "calcs": ["mean", "max", "lastNotNull"]},
@@ -45,14 +50,23 @@ def ts(title, targets, unit="short", w=12, h=8, stack=False, desc=""):
     }
 
 
-def stat(title, expr, unit="short", w=6, h=4, desc=""):
+def stat(title, expr, unit="short", w=6, h=4, desc="", red_from=None):
+    # Without explicit thresholds Grafana's default turns a value red from
+    # 80, which marks any healthy count (6,000 aircraft) as an alarm. Green
+    # unless red_from is given.
+    steps = [{"color": "green", "value": None}]
+    if red_from is not None:
+        steps.append({"color": "red", "value": red_from})
     return {
         "type": "stat",
         "title": title,
         "description": desc,
         "datasource": DS,
         "gridPos": {"w": w, "h": h},
-        "fieldConfig": {"defaults": {"unit": unit}, "overrides": []},
+        "fieldConfig": {
+            "defaults": {"unit": unit, "thresholds": {"mode": "absolute", "steps": steps}},
+            "overrides": [],
+        },
         "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "value", "graphMode": "area"},
         "targets": [{"refId": "A", "datasource": DS, "expr": expr, "instant": False}],
     }
@@ -111,7 +125,7 @@ api_overview = dashboard(
     [
         stat("Requests / s", f"sum(rate(contrail_http_requests_total[{R}]))", "reqps"),
         stat("p95 latency", f"histogram_quantile(0.95, sum by (le) (rate(contrail_http_request_duration_seconds_bucket[{R}])))", "s"),
-        stat("5xx rate", f'sum(rate(contrail_http_requests_total{{code=~"5.."}}[{R}])) / clamp_min(sum(rate(contrail_http_requests_total[{R}])), 1e-9)', "percentunit"),
+        stat("5xx rate", f'sum(rate(contrail_http_requests_total{{code=~"5.."}}[{R}])) / clamp_min(sum(rate(contrail_http_requests_total[{R}])), 1e-9)', "percentunit", red_from=0.01),
         stat("In flight", "sum(contrail_http_requests_in_flight)"),
         ts("Requests / s by route", [(f"sum by (route) (rate(contrail_http_requests_total[{R}]))", "{{route}}")], "reqps", w=24, stack=True),
         ts("p95 latency by route", [(f"histogram_quantile(0.95, sum by (le, route) (rate(contrail_http_request_duration_seconds_bucket[{R}])))", "{{route}}")], "s"),
@@ -131,7 +145,7 @@ data_cache = dashboard(
     [
         stat("Data version", "max(contrail_cache_data_version)", desc="Latest successful import_runs id the snapshot was built from."),
         stat("Snapshot age", "max(contrail_cache_snapshot_age_seconds)", "s"),
-        stat("Rebuild errors (1h)", 'sum(increase(contrail_cache_rebuilds_total{result="error"}[1h]))'),
+        stat("Rebuild errors (1h)", 'sum(increase(contrail_cache_rebuilds_total{result="error"}[1h]))', red_from=1),
         stat("Last rebuild time", "histogram_quantile(0.5, sum by (le) (rate(contrail_cache_rebuild_duration_seconds_bucket[1h])))", "s"),
         ts("Rebuilds", [(f"sum by (result) (increase(contrail_cache_rebuilds_total[{R}]))", "{{result}}")]),
         ts("Connections search time by engine", quantiles("contrail_connections_search_duration_seconds", "engine"), "s",
@@ -177,7 +191,7 @@ k6 = dashboard(
     [
         stat("Virtual users", "sum(k6_vus)"),
         stat("Requests / s", f"sum(rate(k6_http_reqs_total[{R}]))", "reqps"),
-        stat("Failed requests", f'sum(rate(k6_http_reqs_total{{expected_response="false"}}[{R}])) / clamp_min(sum(rate(k6_http_reqs_total[{R}])), 1e-9)', "percentunit"),
+        stat("Failed requests", f'sum(rate(k6_http_reqs_total{{expected_response="false"}}[{R}])) / clamp_min(sum(rate(k6_http_reqs_total[{R}])), 1e-9)', "percentunit", red_from=0.01),
         stat("p95 (client side)", f"histogram_quantile(0.95, sum by (le) (rate(k6_http_req_duration_milliseconds_bucket[{R}])))", "ms"),
         ts("Virtual users vs requests / s", [("sum(k6_vus)", "VUs"), (f"sum(rate(k6_http_reqs_total[{R}]))", "req/s")], w=24),
         ts("Client-side latency by endpoint (p95)", [(f"histogram_quantile(0.95, sum by (le, name) (rate(k6_http_req_duration_milliseconds_bucket[{R}])))", "{{name}}")], "ms"),
@@ -195,11 +209,12 @@ live = dashboard(
     "Contrail · Live ingestion",
     [
         stat("Staleness", "time() - max(contrail_poller_last_success_timestamp_seconds)", "s",
-             desc="Seconds since the last successful poll. Over 180 s the API reports 'delayed'."),
+             desc="Seconds since the last successful poll. Over 180 s the API reports 'delayed'.", red_from=180),
         stat("Aircraft (last poll)", "sum(contrail_poller_aircraft)"),
         stat("Next delay", "max(contrail_poller_next_delay_seconds)", "s", desc="The wait pacing chose last: rises on errors and rate limits."),
         stat("Lock held", "max(contrail_poller_lock_held)", desc="1 = this poller holds the advisory lock (only one may poll)."),
-        ts("Polls by outcome", [(f"sum by (status) (increase(contrail_poller_polls_total[{R}]))", "{{status}}")], stack=True),
+        ts("Polls by outcome", [(f"sum by (status) (increase(contrail_poller_polls_total[{R}]))", "{{status}}")],
+           colours={"ok": "green", "rate_limited": "orange", "error": "red"}),
         ts("Poll duration (fetch + write)", quantiles("contrail_poller_poll_duration_seconds", "source"), "s"),
         ts("Rows written / s", [(f"sum by (table) (rate(contrail_poller_rows_written_total[{R}]))", "{{table}}")], "rowsps"),
         ts("Dropped states / s", [(f"sum by (reason) (rate(contrail_poller_states_dropped_total[{R}]))", "{{reason}}")], "ops",

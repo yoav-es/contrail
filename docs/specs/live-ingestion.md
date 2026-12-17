@@ -46,9 +46,9 @@ type RateLimitError struct{ RetryAfter time.Duration }
 - **`ICAO24` is lowercase 6-digit hex.** States with an invalid address, or
   latitude/longitude out of range, are dropped by the poller, which counts
   them in a metric.
-- **`LIVE_SOURCE` chooses the source** (default `replay`). M5 implements
-  only `replay`; `opensky` and `adsblol` must fail at startup with a clear
-  "not implemented until M6" error.
+- **`LIVE_SOURCE` chooses the source** (default `replay`). M5 implemented
+  only `replay`; the real sources (`adsblol`, `opensky`, `recorded`) came
+  in M6 (docs/specs/live-sources.md).
 
 ## 2. The simulator (`replay` source)
 Simulated traffic on the real route network: no external calls, no
