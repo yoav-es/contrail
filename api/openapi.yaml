@@ -538,6 +538,128 @@ paths:
                     items: { $ref: "#/components/schemas/LiveAircraft" }
         "400": { $ref: "#/components/responses/Problem" }
 
+  /live/stream:
+    get:
+      summary: Live aircraft pushed after every poll (Server-Sent Events).
+      description: |
+        A long-lived `text/event-stream` response. The browser's `EventSource`
+        reconnects by itself. Events (full detail in docs/specs/live-ui.md):
+
+        - `status`: a `LiveStatus` JSON. Sent on connect, after every poll
+          and every 60 s.
+        - `snapshot`: a `LiveSnapshot` JSON, the whole current picture (never
+          a diff). Sent on connect and after every poll. `id:` is the poll id.
+        - A `: ping` comment every 15 s keeps proxies from closing the
+          connection.
+
+        Not cached (`Cache-Control: no-store`). At most
+        `LIVE_STREAM_MAX_CLIENTS` streams; beyond that the answer is 503.
+      operationId: streamLive
+      tags: [live]
+      parameters:
+        - name: bbox
+          in: query
+          description: "`minLon,minLat,maxLon,maxLat`. Omit for the whole world. Not with `lat`/`lon`."
+          schema: { type: string, examples: ["31.5,29.5,37.5,34.5"] }
+        - $ref: "#/components/parameters/AreaLat"
+        - $ref: "#/components/parameters/AreaLon"
+        - $ref: "#/components/parameters/AreaRadius"
+        - name: max_age_s
+          in: query
+          description: |
+            Only aircraft whose last report is at most this old. The default
+            (600) is longer than `/live/aircraft`'s, so aircraft from a source
+            that polls every few minutes don't vanish between polls.
+          schema: { type: integer, minimum: 10, maximum: 900, default: 600 }
+      responses:
+        "200":
+          description: An event stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: SSE frames. The `data:` of each event is JSON, shaped by the schema named in `x-sse-events`.
+              # OpenAPI 3.1 can't describe SSE payloads; this names them.
+              x-sse-events:
+                status: { $ref: "#/components/schemas/LiveStatus" }
+                snapshot: { $ref: "#/components/schemas/LiveSnapshot" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /live/snapshot:
+    get:
+      summary: The current live picture once, the same as the stream's `snapshot` event.
+      description: |
+        Served from the stream hub's in-memory copy, refreshed after every
+        poll: no database read per request. For clients without SSE, curl
+        and tests. Not cached: `Cache-Control: no-store`.
+      operationId: getLiveSnapshot
+      tags: [live]
+      parameters:
+        - name: bbox
+          in: query
+          description: "`minLon,minLat,maxLon,maxLat`. Omit for the whole world. Not with `lat`/`lon`."
+          schema: { type: string }
+        - $ref: "#/components/parameters/AreaLat"
+        - $ref: "#/components/parameters/AreaLon"
+        - $ref: "#/components/parameters/AreaRadius"
+        - name: max_age_s
+          in: query
+          schema: { type: integer, minimum: 10, maximum: 900, default: 600 }
+      responses:
+        "200":
+          description: The current picture
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LiveSnapshot" }
+        "400": { $ref: "#/components/responses/Problem" }
+
+  /live/aircraft/{icao24}/track:
+    get:
+      summary: One aircraft's recent positions, oldest first.
+      description: |
+        Reads the `positions` history (kept for `LIVE_RETENTION`, 48 h by
+        default). When the aircraft has rows from more than one source, the
+        source of its latest row is used. Not cached: `Cache-Control: no-store`.
+      operationId: getLiveTrack
+      tags: [live]
+      parameters:
+        - name: icao24
+          in: path
+          required: true
+          schema: { type: string, pattern: "^[0-9a-fA-F]{6}$", examples: ["738a1c"] }
+        - name: since_s
+          in: query
+          description: How far back, in seconds.
+          schema: { type: integer, minimum: 60, maximum: 172800, default: 7200 }
+      responses:
+        "200":
+          description: The track
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LiveTrack" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /live/history:
+    get:
+      summary: Recent polls, oldest first, for the live charts.
+      description: |
+        One item per poll from the poll log. Not cached: `Cache-Control: no-store`.
+      operationId: getLiveHistory
+      tags: [live]
+      parameters:
+        - name: window_s
+          in: query
+          schema: { type: integer, minimum: 300, maximum: 86400, default: 3600 }
+      responses:
+        "200":
+          description: Polls
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LiveHistory" }
+        "400": { $ref: "#/components/responses/Problem" }
+
 components:
   parameters:
     Limit:
@@ -555,6 +677,23 @@ components:
       required: true
       description: IATA (e.g. TLV) or ident/ICAO (e.g. LLBG). Case-insensitive.
       schema: { type: string, minLength: 3, maxLength: 10, pattern: "^[A-Za-z0-9-]+$" }
+    AreaLat:
+      name: lat
+      in: query
+      description: |
+        Centre of the area, in degrees. With `lon`, keeps only aircraft within
+        `radius_km` (great-circle distance). Both or neither; not with `bbox`.
+      schema: { type: number, minimum: -90, maximum: 90, examples: [32.0] }
+    AreaLon:
+      name: lon
+      in: query
+      description: Centre of the area, in degrees. See `lat`.
+      schema: { type: number, minimum: -180, maximum: 180, examples: [34.9] }
+    AreaRadius:
+      name: radius_km
+      in: query
+      description: Radius of the area around (`lat`, `lon`). Only with them.
+      schema: { type: integer, minimum: 50, maximum: 5000, default: 1000 }
     AirlineId:
       name: id
       in: path
@@ -804,7 +943,7 @@ components:
             `no_data`: no poll yet. `live`: last success at most 180 s ago.
             `delayed`: at most 15 min ago. `down`: older.
         source: { type: [string, "null"], examples: [replay], description: "Source of the latest poll." }
-        simulated: { type: boolean, description: "True when the source is the simulator (replay)." }
+        simulated: { type: boolean, description: "True when the data is not live now: the simulator (`replay`) or a recording (`recorded`)." }
         last_poll_at: { type: [string, "null"], format: date-time }
         last_success_at: { type: [string, "null"], format: date-time }
         staleness_s: { type: [integer, "null"], minimum: 0, description: "Seconds since the last successful poll." }
@@ -828,6 +967,56 @@ components:
         on_ground: { type: boolean }
         last_seen: { type: string, format: date-time }
         age_s: { type: integer, minimum: 0, description: "Seconds between last_seen and as_of." }
+
+    LiveSnapshot:
+      type: object
+      required: [poll_id, as_of, source, simulated, truncated, items]
+      properties:
+        poll_id: { type: [integer, "null"], description: "The poll this picture comes from; null before the first poll." }
+        as_of: { type: string, format: date-time }
+        source: { type: [string, "null"] }
+        simulated: { type: boolean }
+        truncated: { type: boolean, description: "True when more than 10,000 aircraft matched." }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/LiveAircraft" }
+
+    LiveTrack:
+      type: object
+      required: [icao24, source, callsign, points]
+      properties:
+        icao24: { type: string, pattern: "^[0-9a-f]{6}$" }
+        source: { type: string }
+        callsign: { type: [string, "null"], description: "From the aircraft's latest row." }
+        truncated: { type: boolean, description: "True when the points were thinned to 5,000." }
+        points:
+          type: array
+          items:
+            type: object
+            required: [at, location, altitude_m, velocity_ms, heading_deg, on_ground]
+            properties:
+              at: { type: string, format: date-time }
+              location: { $ref: "#/components/schemas/Location" }
+              altitude_m: { type: [number, "null"] }
+              velocity_ms: { type: [number, "null"] }
+              heading_deg: { type: [number, "null"] }
+              on_ground: { type: boolean }
+
+    LiveHistory:
+      type: object
+      required: [window_s, items]
+      properties:
+        window_s: { type: integer }
+        items:
+          type: array
+          items:
+            type: object
+            required: [at, source, status, aircraft]
+            properties:
+              at: { type: string, format: date-time, description: "When the poll finished." }
+              source: { type: string }
+              status: { type: string, enum: [ok, rate_limited, error] }
+              aircraft: { type: integer, minimum: 0, description: "Aircraft written by that poll (0 unless ok)." }
 
   responses:
     Problem:

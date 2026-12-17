@@ -18,7 +18,7 @@ func TestPollerFromEnvDefaults(t *testing.T) {
 	}
 	want := Poller{
 		DatabaseURL: "postgres://x", LogLevel: slog.LevelInfo, MetricsAddr: ":9092",
-		Source: "replay", BBox: live.BBox{MinLon: -25, MinLat: 10, MaxLon: 65, MaxLat: 72},
+		Source: "replay", BBox: live.World,
 		PollInterval: 60 * time.Second, FetchTimeout: 20 * time.Second, MaxBackoff: 10 * time.Minute,
 		CreditsPerPoll: 0, Retention: 48 * time.Hour, SimAircraft: 6000, SimSeed: 1,
 		OpenSkyURL: DefaultOpenSkyURL, OpenSkyTokenURL: DefaultOpenSkyTokenURL,

@@ -25,7 +25,17 @@ type Config struct {
 	CacheRefreshInterval time.Duration
 	// ConnectionsEngine is "memory" or "sql".
 	ConnectionsEngine string
+	// LiveStreamMaxClients caps concurrent /live/stream clients (1-10,000).
+	LiveStreamMaxClients int
+	// LiveStreamRefresh is the stream hub's safety refresh (at least 5s).
+	LiveStreamRefresh time.Duration
 }
+
+// Bounds of the live stream settings (docs/specs/live-ui.md §6).
+const (
+	MaxLiveStreamClients = 10000
+	MinLiveStreamRefresh = 5 * time.Second
+)
 
 // ErrMissing is returned (wrapped) when a required variable is not set.
 var ErrMissing = errors.New("missing required environment variable")
@@ -67,6 +77,14 @@ func FromEnv(lookup func(string) (string, bool)) (Config, error) {
 	}
 	if cfg.ConnectionsEngine != "memory" && cfg.ConnectionsEngine != "sql" {
 		return Config{}, fmt.Errorf("CONNECTIONS_ENGINE %q: want memory or sql", cfg.ConnectionsEngine)
+	}
+	if cfg.LiveStreamMaxClients, err = strconv.Atoi(valueOr(get("LIVE_STREAM_MAX_CLIENTS"), "200")); err != nil ||
+		cfg.LiveStreamMaxClients < 1 || cfg.LiveStreamMaxClients > MaxLiveStreamClients {
+		return Config{}, fmt.Errorf("LIVE_STREAM_MAX_CLIENTS %q: want an integer from 1 to %d", get("LIVE_STREAM_MAX_CLIENTS"), MaxLiveStreamClients)
+	}
+	if cfg.LiveStreamRefresh, err = time.ParseDuration(valueOr(get("LIVE_STREAM_REFRESH"), "60s")); err != nil ||
+		cfg.LiveStreamRefresh < MinLiveStreamRefresh {
+		return Config{}, fmt.Errorf("LIVE_STREAM_REFRESH %q: want a duration of at least %s, such as 60s", get("LIVE_STREAM_REFRESH"), MinLiveStreamRefresh)
 	}
 
 	return cfg, nil

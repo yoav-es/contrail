@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/yoav-es/contrail/backend/internal/live"
@@ -14,6 +16,8 @@ import (
 type LiveService interface {
 	Status(ctx context.Context) (model.LiveStatus, error)
 	Aircraft(ctx context.Context, p live.AircraftParams) (model.LiveAircraftList, error)
+	Track(ctx context.Context, icao24 string, since time.Duration) (model.LiveTrack, error)
+	History(ctx context.Context, window time.Duration) (model.LiveHistory, error)
 }
 
 // Limits and defaults from api/openapi.yaml for /live/aircraft.
@@ -23,7 +27,16 @@ const (
 	maxLiveMaxAge     = 900
 	defaultLiveLimit  = 5000
 	maxLiveLimit      = 10000
+
+	defaultTrackSince = 7200
+	minTrackSince     = 60
+	maxTrackSince     = 172800
+	defaultHistory    = 3600
+	minHistory        = 300
+	maxHistory        = 86400
 )
+
+var icao24Re = regexp.MustCompile(`^[0-9a-fA-F]{6}$`)
 
 // noStore marks a response as uncacheable. The live endpoints change with
 // every poll, so they skip the ETag middleware and tell browsers and
@@ -69,4 +82,28 @@ func parseLiveAircraft(v url.Values) (live.AircraftParams, error) {
 		return p, err
 	}
 	return p, nil
+}
+
+func getLiveTrack(s LiveService) endpoint {
+	return func(r *http.Request) (any, error) {
+		icao := r.PathValue("icao24")
+		if !icao24Re.MatchString(icao) {
+			return nil, badParam("icao24", "must be 6 hexadecimal digits, got %q", icao)
+		}
+		since, err := parseInt(r.URL.Query(), "since_s", defaultTrackSince, minTrackSince, maxTrackSince)
+		if err != nil {
+			return nil, err
+		}
+		return s.Track(r.Context(), strings.ToLower(icao), time.Duration(since)*time.Second)
+	}
+}
+
+func getLiveHistory(s LiveService) endpoint {
+	return func(r *http.Request) (any, error) {
+		window, err := parseInt(r.URL.Query(), "window_s", defaultHistory, minHistory, maxHistory)
+		if err != nil {
+			return nil, err
+		}
+		return s.History(r.Context(), time.Duration(window)*time.Second)
+	}
 }

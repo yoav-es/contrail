@@ -1,9 +1,18 @@
 # Contrail
 
 Flight routes on an interactive 3D globe, with tables and charts, backed by
-PostgreSQL + PostGIS. Go backend, React + TypeScript frontend, Docker Compose.
+PostgreSQL + PostGIS, and a Live page with aircraft positions pushed to the
+browser as they change. Go backend, React + TypeScript frontend, Docker
+Compose.
 
-> Status: early development (contracts for wave 1). See [docs/PLAN.md](docs/PLAN.md).
+> Status: in development (M7 of 8). See [docs/PLAN.md](docs/PLAN.md).
+
+- **Explore, airports, airlines, connections, stats:** the OpenFlights route
+  network on a globe, with tables and charts.
+- **Live** (`/live`): aircraft on the globe, moving smoothly between polls,
+  pushed over Server-Sent Events. Click the Earth (or pick a preset) to see
+  everything within a radius. Simulated by default; real data from adsb.lol
+  on request (see below).
 
 ## Run it
 

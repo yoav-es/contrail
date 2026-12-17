@@ -98,7 +98,7 @@ backend/
     stats/       aggregates for charts (M4)
     importer/    CSV parsing, cleaning, matching, load report
     live/        PositionSource interface, opensky/, adsblol/, replay/ (M5+)
-    sse/         hub: fan-out to connected browsers (M7)
+    live/stream/ hub: fan-out to connected browsers (M7)
     testdb/      migrated PostGIS for tests + fixtures
   test/e2e/      black-box tests that run the real binaries
 ```
@@ -421,7 +421,7 @@ flowchart LR
 | M4 | Connections + charts | Connection search (SQL recursive CTE vs in-memory graph, benchmarked), stats endpoints, charts, a network overview for the globe, an in-process data cache with ETags, Prometheus metrics with Grafana dashboards (opt-in Compose profile), an API load test (k6 in TypeScript, results in the M4 report). **v0.1.0** |
 | M5 | Live ingestion | `PositionSource`, simulated replay source, poller (advisory lock, adaptive pacing, backoff), daily partitions with 48 h retention, `poll_runs`, current-state `aircraft` table, `/live/status` and `/live/aircraft`, poller metrics and dashboard |
 | M6 | Live sources | OpenSky (OAuth2) + adsb.lol clients, credit-aware pacing, 429 handling, privacy filter (PIA/LADD, opt-out file), recorded replay. Spec: `docs/specs/live-sources.md` |
-| M7 | Live UI | LISTEN/NOTIFY → SSE hub (`/live/stream`), aircraft on globe, tracks, live charts. **v0.2.0** |
+| M7 | Live UI | LISTEN/NOTIFY → SSE hub (`/live/stream`, `/live/snapshot`), tracks, history; Live page with instanced plane silhouettes, extrapolated motion, info panel, table, live charts; an area filter (point and radius) with the world collected by default. Spec: `docs/specs/live-ui.md`. **v0.2.0** |
 | M8 | Polish | README with architecture and screenshots, docs. (Prometheus and Grafana moved to M4.) |
 
 **Where subagents help**

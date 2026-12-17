@@ -62,6 +62,8 @@ services:
       CACHE_ENABLED: ${CACHE_ENABLED:-true}
       CACHE_REFRESH_INTERVAL: ${CACHE_REFRESH_INTERVAL:-30s}
       CONNECTIONS_ENGINE: ${CONNECTIONS_ENGINE:-memory}
+      LIVE_STREAM_MAX_CLIENTS: ${LIVE_STREAM_MAX_CLIENTS:-200}   # concurrent SSE streams (M7)
+      LIVE_STREAM_REFRESH: ${LIVE_STREAM_REFRESH:-60s}          # hub safety refresh
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
@@ -81,7 +83,7 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?sslmode=disable
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LIVE_SOURCE: ${LIVE_SOURCE:-replay}
-      LIVE_BBOX: ${LIVE_BBOX:--25,10,65,72}
+      LIVE_BBOX: ${LIVE_BBOX:--180,-90,180,90}
       LIVE_POLL_INTERVAL: ${LIVE_POLL_INTERVAL:-60s}
       LIVE_RETENTION: ${LIVE_RETENTION:-48h}
       LIVE_SIM_AIRCRAFT: ${LIVE_SIM_AIRCRAFT:-6000}

@@ -165,11 +165,16 @@ and the process exits 0 within 5 s.
 - Creating and dropping are idempotent: two runs in a row do nothing the
   second time.
 - **Sizing:**
-  - About 2,000 aircraft in the default box × 1,440 polls a day (every 60 s)
-    is about 2.9 M position rows a day.
+  - The default box is the whole world (since M7: visitors pick their own
+    area from what is collected, docs/specs/live-ui.md §2a). The replay
+    fleet is 6,000 aircraft × 1,440 polls a day (every 60 s): about
+    8.6 M position rows a day.
   - At about 200 B a row with indexes (measured in M5), that's about
-    0.6 GB a day. With 48 h retention and daily partitions, 1.2–1.8 GB sit
-    on disk (up to nearly 3 days just before a drop).
+    1.7 GB a day. With 48 h retention and daily partitions, 3.5–5.2 GB sit
+    on disk (up to nearly 3 days just before a drop). Lower it with
+    `LIVE_SIM_AIRCRAFT`, `LIVE_RETENTION` or a smaller `LIVE_BBOX`.
+  - Until M7 the default box was Europe and the Middle East
+    (`-25,10,65,72`, about 2,000 aircraft, 0.6 GB a day).
   - The default was 30 s during M5 (2.3–3.5 GB); it moved to 60 s to keep
     the laptop's disk use down. Aircraft move about 14 km between polls at
     cruise speed, which the UI can smooth.
@@ -180,7 +185,7 @@ and the process exits 0 within 5 s.
 | Variable | Default | Meaning |
 |---|---|---|
 | `LIVE_SOURCE` | `replay` | Position source |
-| `LIVE_BBOX` | `-25,10,65,72` | Area polled: `minLon,minLat,maxLon,maxLat` (Europe and the Middle East) |
+| `LIVE_BBOX` | `-180,-90,180,90` | Area collected: `minLon,minLat,maxLon,maxLat` (the whole world; adsb.lol needs a small box) |
 | `LIVE_POLL_INTERVAL` | `60s` | Base delay between polls |
 | `LIVE_FETCH_TIMEOUT` | `20s` | Per-poll timeout |
 | `LIVE_MAX_BACKOFF` | `10m` | Backoff cap |

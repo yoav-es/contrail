@@ -51,6 +51,48 @@ func (q *Queries) CountSourcePollRunsSince(ctx context.Context, arg CountSourceP
 	return column_1, err
 }
 
+const getLatestAircraftRow = `-- name: GetLatestAircraftRow :one
+SELECT source, callsign
+FROM aircraft
+WHERE icao24 = $1::text
+ORDER BY last_seen DESC, source
+LIMIT 1
+`
+
+type GetLatestAircraftRowRow struct {
+	Source   string
+	Callsign pgtype.Text
+}
+
+// The newest current-state row of one aircraft, whatever its source.
+func (q *Queries) GetLatestAircraftRow(ctx context.Context, icao24 string) (GetLatestAircraftRowRow, error) {
+	row := q.db.QueryRow(ctx, getLatestAircraftRow, icao24)
+	var i GetLatestAircraftRowRow
+	err := row.Scan(&i.Source, &i.Callsign)
+	return i, err
+}
+
+const getLatestOkPoll = `-- name: GetLatestOkPoll :one
+SELECT id, source
+FROM poll_runs
+WHERE status = 'ok'
+ORDER BY started_at DESC, id DESC
+LIMIT 1
+`
+
+type GetLatestOkPollRow struct {
+	ID     int64
+	Source string
+}
+
+// The latest successful poll: the stream hub's picture is labelled with it.
+func (q *Queries) GetLatestOkPoll(ctx context.Context) (GetLatestOkPollRow, error) {
+	row := q.db.QueryRow(ctx, getLatestOkPoll)
+	var i GetLatestOkPollRow
+	err := row.Scan(&i.ID, &i.Source)
+	return i, err
+}
+
 const getLatestPollRun = `-- name: GetLatestPollRun :one
 SELECT source, finished_at
 FROM poll_runs
@@ -68,6 +110,29 @@ func (q *Queries) GetLatestPollRun(ctx context.Context) (GetLatestPollRunRow, er
 	var i GetLatestPollRunRow
 	err := row.Scan(&i.Source, &i.FinishedAt)
 	return i, err
+}
+
+const getLatestPositionSource = `-- name: GetLatestPositionSource :one
+SELECT source
+FROM positions
+WHERE icao24 = $1::text
+  AND observed_at >= $2::timestamptz
+ORDER BY observed_at DESC, source
+LIMIT 1
+`
+
+type GetLatestPositionSourceParams struct {
+	Icao24 string
+	Since  pgtype.Timestamptz
+}
+
+// With no current-state row: the source of the aircraft's newest position
+// inside the window.
+func (q *Queries) GetLatestPositionSource(ctx context.Context, arg GetLatestPositionSourceParams) (string, error) {
+	row := q.db.QueryRow(ctx, getLatestPositionSource, arg.Icao24, arg.Since)
+	var source string
+	err := row.Scan(&source)
+	return source, err
 }
 
 const getLatestSuccessfulPollRun = `-- name: GetLatestSuccessfulPollRun :one
@@ -261,6 +326,123 @@ func (q *Queries) ListLiveAircraftInBox(ctx context.Context, arg ListLiveAircraf
 	return items, nil
 }
 
+const listPollHistory = `-- name: ListPollHistory :many
+SELECT finished_at, source, status, aircraft_count
+FROM (
+    SELECT id, finished_at, source, status, aircraft_count
+    FROM poll_runs
+    WHERE finished_at >= $1::timestamptz
+    ORDER BY finished_at DESC, id DESC
+    LIMIT $2::int4
+) newest
+ORDER BY finished_at, id
+`
+
+type ListPollHistoryParams struct {
+	Since    pgtype.Timestamptz
+	RowLimit int32
+}
+
+type ListPollHistoryRow struct {
+	FinishedAt    pgtype.Timestamptz
+	Source        string
+	Status        string
+	AircraftCount int32
+}
+
+// Polls that finished since @since, oldest first; at most @row_limit, the
+// newest kept.
+func (q *Queries) ListPollHistory(ctx context.Context, arg ListPollHistoryParams) ([]ListPollHistoryRow, error) {
+	rows, err := q.db.Query(ctx, listPollHistory, arg.Since, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPollHistoryRow{}
+	for rows.Next() {
+		var i ListPollHistoryRow
+		if err := rows.Scan(
+			&i.FinishedAt,
+			&i.Source,
+			&i.Status,
+			&i.AircraftCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecentAircraft = `-- name: ListRecentAircraft :many
+SELECT source, icao24, callsign, origin_country, last_seen,
+       ST_Y(location::geometry)::float8 AS lat,
+       ST_X(location::geometry)::float8 AS lon,
+       baro_altitude_m, velocity_ms, heading_deg, vertical_rate_ms, on_ground
+FROM aircraft
+WHERE last_seen >= $1::timestamptz
+ORDER BY last_seen DESC, icao24, source
+LIMIT $2::int4
+`
+
+type ListRecentAircraftParams struct {
+	Since    pgtype.Timestamptz
+	RowLimit int32
+}
+
+type ListRecentAircraftRow struct {
+	Source         string
+	Icao24         string
+	Callsign       pgtype.Text
+	OriginCountry  pgtype.Text
+	LastSeen       pgtype.Timestamptz
+	Lat            float64
+	Lon            float64
+	BaroAltitudeM  pgtype.Float4
+	VelocityMs     pgtype.Float4
+	HeadingDeg     pgtype.Float4
+	VerticalRateMs pgtype.Float4
+	OnGround       bool
+}
+
+// The stream hub's picture (docs/specs/live-ui.md §1): every aircraft seen
+// since @since, newest report first, so a LIMIT keeps the freshest ones.
+func (q *Queries) ListRecentAircraft(ctx context.Context, arg ListRecentAircraftParams) ([]ListRecentAircraftRow, error) {
+	rows, err := q.db.Query(ctx, listRecentAircraft, arg.Since, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRecentAircraftRow{}
+	for rows.Next() {
+		var i ListRecentAircraftRow
+		if err := rows.Scan(
+			&i.Source,
+			&i.Icao24,
+			&i.Callsign,
+			&i.OriginCountry,
+			&i.LastSeen,
+			&i.Lat,
+			&i.Lon,
+			&i.BaroAltitudeM,
+			&i.VelocityMs,
+			&i.HeadingDeg,
+			&i.VerticalRateMs,
+			&i.OnGround,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSimRoutes = `-- name: ListSimRoutes :many
 
 SELECT r.src_airport_id,
@@ -314,6 +496,65 @@ func (q *Queries) ListSimRoutes(ctx context.Context) ([]ListSimRoutesRow, error)
 			&i.DstLon,
 			&i.AirlineIcao,
 			&i.AirlineCountry,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTrackPoints = `-- name: ListTrackPoints :many
+SELECT observed_at,
+       ST_Y(location::geometry)::float8 AS lat,
+       ST_X(location::geometry)::float8 AS lon,
+       baro_altitude_m, velocity_ms, heading_deg, on_ground
+FROM positions
+WHERE source = $1::text
+  AND icao24 = $2::text
+  AND observed_at >= $3::timestamptz
+ORDER BY observed_at
+`
+
+type ListTrackPointsParams struct {
+	Source string
+	Icao24 string
+	Since  pgtype.Timestamptz
+}
+
+type ListTrackPointsRow struct {
+	ObservedAt    pgtype.Timestamptz
+	Lat           float64
+	Lon           float64
+	BaroAltitudeM pgtype.Float4
+	VelocityMs    pgtype.Float4
+	HeadingDeg    pgtype.Float4
+	OnGround      bool
+}
+
+// One aircraft's positions in the window, oldest first. The condition
+// matches the primary key (source, icao24, observed_at), and the range on
+// the partition key prunes the partitions outside the window.
+func (q *Queries) ListTrackPoints(ctx context.Context, arg ListTrackPointsParams) ([]ListTrackPointsRow, error) {
+	rows, err := q.db.Query(ctx, listTrackPoints, arg.Source, arg.Icao24, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTrackPointsRow{}
+	for rows.Next() {
+		var i ListTrackPointsRow
+		if err := rows.Scan(
+			&i.ObservedAt,
+			&i.Lat,
+			&i.Lon,
+			&i.BaroAltitudeM,
+			&i.VelocityMs,
+			&i.HeadingDeg,
+			&i.OnGround,
 		); err != nil {
 			return nil, err
 		}

@@ -16,6 +16,7 @@ export function Layout() {
           <NavLink to="/connections">Connections</NavLink>
           <NavLink to="/airlines">Airlines</NavLink>
           <NavLink to="/stats">Stats</NavLink>
+          <NavLink to="/live">Live</NavLink>
         </nav>
       </header>
       <main className="app-main">

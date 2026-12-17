@@ -94,6 +94,12 @@ func NewHandler(db Pinger, svc Services, log *slog.Logger, opts ...Option) http.
 	if svc.Live != nil {
 		mux.Handle("GET /api/v1/live/status", noStore(serve(log, getLiveStatus(svc.Live))))
 		mux.Handle("GET /api/v1/live/aircraft", noStore(serve(log, listLiveAircraft(svc.Live))))
+		mux.Handle("GET /api/v1/live/aircraft/{icao24}/track", noStore(serve(log, getLiveTrack(svc.Live))))
+		mux.Handle("GET /api/v1/live/history", noStore(serve(log, getLiveHistory(svc.Live))))
+	}
+	if svc.Stream != nil {
+		mux.Handle("GET /api/v1/live/snapshot", noStore(serve(log, getLiveSnapshot(svc.Stream))))
+		mux.Handle("GET "+metrics.StreamRoute, noStore(streamLive(svc.Stream, log, o.metrics)))
 	}
 
 	// Unknown paths: problem+json 404 instead of the mux's plain-text one.

@@ -35,7 +35,19 @@ type Metrics struct {
 	rebuilds        *prometheus.CounterVec
 	rebuildDuration prometheus.Histogram
 	searchDuration  *prometheus.HistogramVec
+
+	// The live stream (docs/specs/live-ui.md §2).
+	streamClients    prometheus.Gauge
+	streamEvents     *prometheus.CounterVec
+	streamDropped    prometheus.Counter
+	streamRefreshes  *prometheus.CounterVec
+	streamReconnects prometheus.Counter
 }
+
+// StreamRoute is the SSE route. Its requests last minutes, so it is left
+// out of the latency histogram and the in-flight gauge (which would
+// otherwise just count open streams; contrail_live_stream_clients does).
+const StreamRoute = "/api/v1/live/stream"
 
 // latencyBuckets: 1 ms to 5 s, from the spec.
 var latencyBuckets = []float64{.001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5}
@@ -76,10 +88,31 @@ func New() *Metrics {
 			Help:    "Time inside the connections search, by engine.",
 			Buckets: latencyBuckets,
 		}, []string{"engine"}),
+		streamClients: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "contrail_live_stream_clients",
+			Help: "Open /live/stream connections.",
+		}),
+		streamEvents: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "contrail_live_stream_events_total",
+			Help: "SSE events written to stream clients, by event (status, snapshot).",
+		}, []string{"event"}),
+		streamDropped: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "contrail_live_stream_dropped_total",
+			Help: "Stream clients dropped because they did not keep up.",
+		}),
+		streamRefreshes: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "contrail_live_stream_refresh_total",
+			Help: "Live picture refreshes (database reads), by trigger (notify, timer, reconnect, startup).",
+		}, []string{"trigger"}),
+		streamReconnects: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "contrail_live_stream_listen_reconnects_total",
+			Help: "Times the stream hub re-established its LISTEN connection.",
+		}),
 	}
 	m.reg.MustRegister(
 		m.requests, m.duration, m.inFlight, m.notModified,
 		m.rebuilds, m.rebuildDuration, m.searchDuration,
+		m.streamClients, m.streamEvents, m.streamDropped, m.streamRefreshes, m.streamReconnects,
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 	)
@@ -87,6 +120,12 @@ func New() *Metrics {
 	// rather than "no data" before the first failure.
 	m.rebuilds.WithLabelValues("ok")
 	m.rebuilds.WithLabelValues("error")
+	for _, e := range []string{"status", "snapshot"} {
+		m.streamEvents.WithLabelValues(e)
+	}
+	for _, t := range []string{"notify", "timer", "reconnect", "startup"} {
+		m.streamRefreshes.WithLabelValues(t)
+	}
 	return m
 }
 
@@ -121,8 +160,13 @@ func (m *Metrics) Middleware(next http.Handler) http.Handler {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		m.inFlight.Inc()
-		defer m.inFlight.Dec()
+		// The pattern is only known after the mux ran, so the stream is
+		// recognised by its path for the in-flight gauge.
+		stream := r.URL.Path == StreamRoute
+		if !stream {
+			m.inFlight.Inc()
+			defer m.inFlight.Dec()
+		}
 		start := time.Now()
 		rec := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
@@ -130,7 +174,9 @@ func (m *Metrics) Middleware(next http.Handler) http.Handler {
 		route := RouteLabel(r.Pattern)
 		method := methodLabel(r.Method)
 		m.requests.WithLabelValues(route, method, strconv.Itoa(rec.status)).Inc()
-		m.duration.WithLabelValues(route, method).Observe(time.Since(start).Seconds())
+		if route != StreamRoute {
+			m.duration.WithLabelValues(route, method).Observe(time.Since(start).Seconds())
+		}
 	})
 }
 
@@ -172,6 +218,46 @@ func (m *Metrics) ConnectionsSearch(engine string, d time.Duration) {
 		return
 	}
 	m.searchDuration.WithLabelValues(engine).Observe(d.Seconds())
+}
+
+// SetStreamClients sets the open-streams gauge.
+func (m *Metrics) SetStreamClients(n int) {
+	if m == nil {
+		return
+	}
+	m.streamClients.Set(float64(n))
+}
+
+// StreamEvent counts one SSE event written to one client.
+func (m *Metrics) StreamEvent(event string) {
+	if m == nil {
+		return
+	}
+	m.streamEvents.WithLabelValues(event).Inc()
+}
+
+// StreamDropped counts a client dropped for not keeping up.
+func (m *Metrics) StreamDropped() {
+	if m == nil {
+		return
+	}
+	m.streamDropped.Inc()
+}
+
+// StreamRefresh counts one picture refresh by its trigger.
+func (m *Metrics) StreamRefresh(trigger string) {
+	if m == nil {
+		return
+	}
+	m.streamRefreshes.WithLabelValues(trigger).Inc()
+}
+
+// StreamReconnect counts a re-established LISTEN connection.
+func (m *Metrics) StreamReconnect() {
+	if m == nil {
+		return
+	}
+	m.streamReconnects.Inc()
 }
 
 // RegisterCache adds the snapshot gauges. They are GaugeFuncs: Prometheus

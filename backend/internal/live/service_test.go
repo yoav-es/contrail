@@ -19,6 +19,16 @@ type fakeStore struct {
 	counts store.CountPollRunsSinceRow
 	rows   []store.ListLiveAircraftExactRow
 	inBox  bool // which query ran
+
+	// M7 (track_test.go)
+	okPoll    *store.GetLatestOkPollRow
+	recent    []store.ListRecentAircraftRow
+	acRow     *store.GetLatestAircraftRowRow
+	posSource *string
+	points    []store.ListTrackPointsRow
+	pointsArg store.ListTrackPointsParams
+	history   []store.ListPollHistoryRow
+	histArg   store.ListPollHistoryParams
 }
 
 func (f *fakeStore) GetLatestPollRun(context.Context) (store.GetLatestPollRunRow, error) {

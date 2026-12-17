@@ -21,6 +21,10 @@ export const queryKeys = {
   distanceHistogram: (bucketKm: BucketKm) => ['stats', 'histogram', bucketKm] as const,
   countryStats: (by: CountriesBy, limit: number) => ['stats', 'countries', by, limit] as const,
   network: (limit: number) => ['stats', 'network', limit] as const,
+  // The poll id is part of the key, so a new snapshot means a new key and
+  // React Query fetches again: "refetch per snapshot" without timers.
+  liveHistory: (pollId: number | null) => ['live', 'history', pollId] as const,
+  liveTrack: (icao24: string, pollId: number | null) => ['live', 'track', icao24, pollId] as const,
 }
 
 export function useCountries() {
@@ -160,5 +164,38 @@ export function useNetwork(enabled = true, limit = 500) {
     queryFn: async ({ signal }) =>
       unwrap(await api.GET('/stats/network', { params: { query: { limit } }, signal })),
     enabled,
+  })
+}
+
+// ---- Live (M7). The positions themselves come from the SSE stream
+// (live/useLiveStream.ts); these are the plain GET endpoints around it.
+
+/** The last hour of polls, for the Live charts. Refetched per snapshot. */
+export function useLiveHistory(pollId: number | null) {
+  return useQuery({
+    queryKey: queryKeys.liveHistory(pollId),
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET('/live/history', { params: { query: { window_s: 3600 } }, signal })),
+    placeholderData: keepPreviousData, // keep the charts while the next poll loads
+  })
+}
+
+/**
+ * The selected aircraft's last 2 hours. Refetched per snapshot while it
+ * stays selected. The previous track is kept while the next one loads,
+ * but only for the same aircraft (never another plane's track).
+ */
+export function useLiveTrack(icao24: string | null, pollId: number | null) {
+  return useQuery({
+    queryKey: queryKeys.liveTrack(icao24 ?? '', pollId),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET('/live/aircraft/{icao24}/track', {
+          params: { path: { icao24: icao24 ?? '' }, query: { since_s: 7200 } },
+          signal,
+        }),
+      ),
+    enabled: icao24 !== null,
+    placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[2] === icao24 ? previous : undefined),
   })
 }

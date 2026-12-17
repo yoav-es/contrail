@@ -22,6 +22,7 @@ import (
 	"github.com/yoav-es/contrail/backend/internal/httpapi"
 	"github.com/yoav-es/contrail/backend/internal/httpcache"
 	"github.com/yoav-es/contrail/backend/internal/live"
+	"github.com/yoav-es/contrail/backend/internal/live/stream"
 	"github.com/yoav-es/contrail/backend/internal/metrics"
 	"github.com/yoav-es/contrail/backend/internal/stats"
 	"github.com/yoav-es/contrail/backend/internal/store"
@@ -36,6 +37,8 @@ type options struct {
 	buildID      string
 	metrics      *metrics.Metrics
 	clock        clock.Clock
+	maxClients   int
+	refresh      time.Duration
 }
 
 // WithCache turns the stats cache on or off (CACHE_ENABLED). Default on.
@@ -53,10 +56,17 @@ func WithMetrics(m *metrics.Metrics) Option { return func(o *options) { o.metric
 // WithClock sets the clock the live endpoints use for "now". Default real.
 func WithClock(c clock.Clock) Option { return func(o *options) { o.clock = c } }
 
+// WithLiveStream sets the stream hub's client limit and safety refresh
+// (LIVE_STREAM_MAX_CLIENTS, LIVE_STREAM_REFRESH). Zero keeps a default.
+func WithLiveStream(maxClients int, refresh time.Duration) Option {
+	return func(o *options) { o.maxClients, o.refresh = maxClients, refresh }
+}
+
 // App is the assembled API.
 type App struct {
 	handler http.Handler
 	cache   *datacache.Cache
+	hub     *stream.Hub
 }
 
 // New assembles the API. The data cache starts empty: call Start, or
@@ -112,6 +122,21 @@ func New(pool *pgxpool.Pool, log *slog.Logger, opts ...Option) (*App, error) {
 		},
 	)
 
+	// The stream hub. Its LISTEN connection is its own, outside the pool:
+	// a copy of the pool's connection settings opens it. WithClock only
+	// moves the data's "now"; the hub's timers always use the real clock,
+	// so a test with a fake clock still gets refreshes and reconnects.
+	hub := stream.New(stream.Config{
+		MaxClients: o.maxClients,
+		Refresh:    o.refresh,
+		Metrics:    o.metrics,
+		Log:        log,
+	}, stream.PGReader{DB: pool, Clock: o.clock}, stream.PGListener{
+		Connect: func(ctx context.Context) (*pgx.Conn, error) {
+			return pgx.ConnectConfig(ctx, pool.Config().ConnConfig.Copy())
+		},
+	})
+
 	handler := httpapi.NewHandler(pool, httpapi.Services{
 		Countries:   countries.NewService(q),
 		Airports:    airports.NewService(q),
@@ -119,6 +144,7 @@ func New(pool *pgxpool.Pool, log *slog.Logger, opts ...Option) (*App, error) {
 		Connections: connections.NewService(q, engine, o.metrics.ConnectionsSearch),
 		Stats:       stats.NewService(stats.NewQuerier(q), statsSnapshot),
 		Live:        live.NewService(q, o.clock),
+		Stream:      hub,
 	}, log,
 		httpapi.WithMetrics(o.metrics),
 		httpapi.WithReadiness(func(ctx context.Context) error {
@@ -137,7 +163,7 @@ func New(pool *pgxpool.Pool, log *slog.Logger, opts ...Option) (*App, error) {
 			return httpcache.ETag(s.Version, o.buildID), true
 		}),
 	)
-	return &App{handler: handler, cache: cache}, nil
+	return &App{handler: handler, cache: cache, hub: hub}, nil
 }
 
 // Handler is the API's http.Handler.
@@ -146,18 +172,32 @@ func (a *App) Handler() http.Handler { return a.handler }
 // Cache is the data snapshot cache.
 func (a *App) Cache() *datacache.Cache { return a.cache }
 
-// Start builds the first snapshot (a failure is logged and retried on the
-// next tick), then refreshes it every interval in a background goroutine
-// until ctx is cancelled. It returns after the first build attempt.
+// Hub is the live stream hub.
+func (a *App) Hub() *stream.Hub { return a.hub }
+
+// Start starts the live stream hub (it builds its first picture before
+// returning, then runs until ctx ends or Close), then builds the first data
+// snapshot (a failure is logged and retried on the next tick) and
+// refreshes it every interval in a background goroutine until ctx is
+// cancelled. The hub goes first: /readyz turns 200 with the data snapshot,
+// and by then the stream already has its picture.
 func (a *App) Start(ctx context.Context, log *slog.Logger, interval time.Duration) {
+	a.hub.Start(ctx)
 	if err := a.cache.Refresh(ctx); err != nil {
 		log.ErrorContext(ctx, "first data snapshot failed; retrying", "err", err)
 	}
 	go a.cache.Run(ctx, interval)
 }
 
+// Close stops the live stream hub, which ends every open /live/stream
+// response. Register it with http.Server.RegisterOnShutdown: Shutdown
+// waits for running requests, and a stream would otherwise never end.
+func (a *App) Close() { a.hub.Close() }
+
 // NewHandler returns the API handler with the first data snapshot already
-// built and no background refresh. It is meant for tests.
+// built and no background refresh. The live stream hub is not started:
+// /live/stream and /live/snapshot answer 503 (use New and Start for them).
+// It is meant for tests.
 func NewHandler(pool *pgxpool.Pool, log *slog.Logger, opts ...Option) http.Handler {
 	a, err := New(pool, log, opts...)
 	if err != nil {
