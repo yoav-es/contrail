@@ -117,6 +117,18 @@ services:
     depends_on:
       - api
 
+  # ---- Share (opt-in): scripts/share.ps1 starts and stops it.
+  # A temporary https://….trycloudflare.com address that forwards to the web
+  # app, with no account needed. Anyone with the address can use the app
+  # while it runs. Only web is reachable through it (its port 8081, which
+  # limits each visitor), never the API, Grafana or the database directly.
+  tunnel:
+    image: cloudflare/cloudflared:2026.12.0
+    profiles: [tunnel]
+    command: tunnel --no-autoupdate --url http://web:8081
+    depends_on:
+      - web
+
   # ---- Observability (opt-in): docker compose --profile observability up -d
   # Grafana:    http://localhost:3001  (anonymous read-only; admin password in .env)
   # Prometheus: http://localhost:9090
