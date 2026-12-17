@@ -6,6 +6,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `scripts/share.ps1`: shares the running app at a temporary
+  `https://….trycloudflare.com` address (a Cloudflare quick tunnel, Compose
+  profile `tunnel`), with the address copied and shown as a QR code; Enter
+  stops it.
+- nginx serves the tunnel on its own internal port (8081), limited per
+  visitor (by `CF-Connecting-IP`): 10 requests a second with bursts of 40,
+  and at most 4 open live streams. Port 80 (localhost) is unchanged.
+
 ## [1.0.0] - 2026-12-17
 
 ### Added

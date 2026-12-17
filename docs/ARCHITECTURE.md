@@ -48,6 +48,7 @@ flowchart LR
 | `poller` | Fetches live positions, filters them, writes them and signals the API | **exactly one** (advisory lock) | none; metrics on 9092, internal |
 | `web` | nginx: the built React app, and a proxy for `/api/*` | stateless | 3000 |
 | `prometheus`, `grafana` | Metrics and dashboards (profile `observability`) | optional | 9090, 3001 |
+| `tunnel` | `cloudflared` quick tunnel to `web`'s port 8081, for a shared demo link (profile `tunnel`, started by `scripts/share.ps1`) | optional | none (outbound only) |
 
 - **The api and the poller never call each other.** They share the database
   only. The poller commits a poll and sends `pg_notify('positions')`, and

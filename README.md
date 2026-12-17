@@ -47,6 +47,18 @@ Real live data instead of the simulator (adsb.lol serves a 250 nm circle):
 LIVE_SOURCE=adsblol LIVE_BBOX=31.5,29.5,37.5,34.5 docker compose up -d --no-deps poller
 ```
 
+**Share a demo link** (Windows PowerShell, with the app up):
+
+```powershell
+.\scripts\share.ps1
+```
+
+It prints a temporary `https://….trycloudflare.com` address (also on the
+clipboard and as a QR code), through a Cloudflare quick tunnel with no
+account needed. Anyone with the address can use the app until you press
+Enter. Only the web app is reachable through it, with a request limit per
+visitor; the address is new each time and works while this computer is on.
+
 ## How it's built
 
 ```mermaid
