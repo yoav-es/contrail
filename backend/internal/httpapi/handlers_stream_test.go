@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -318,6 +320,70 @@ func TestStreamNotRunning(t *testing.T) {
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, p, nil))
 		if rec.Code != http.StatusServiceUnavailable {
 			t.Errorf("%s: %d", p, rec.Code)
+		}
+	}
+}
+
+// TestStreamDropCutsWrite: when the hub drops a client that has stopped
+// reading, the handler stops at once, even in the middle of a write that
+// would otherwise wait out writeTimeout (set to a minute here).
+func TestStreamDropCutsWrite(t *testing.T) {
+	old := writeTimeout
+	writeTimeout = time.Minute
+	t.Cleanup(func() { writeTimeout = old })
+
+	m := metrics.New()
+	reader := &pictureReader{}
+	big := make([]model.LiveAircraft, 10000) // ~2.5 MB a snapshot: writes soon block
+	for i := range big {
+		big[i] = ac(fmt.Sprintf("%06x", i), float64(i%80), float64(i%170), 5)
+	}
+	reader.set(t, 1, big...)
+	notify := make(chan struct{})
+	hub := stream.New(stream.Config{MaxClients: 10, Metrics: m}, reader, chanListener{notify})
+	hub.Start(context.Background())
+
+	// The server reports each connection's state changes: StateClosed
+	// means the handler returned and the server closed the connection.
+	closed := make(chan struct{}, 4)
+	srv := httptest.NewUnstartedServer(NewHandler(fakePinger{}, Services{Stream: hub}, discard(), WithMetrics(m)))
+	srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+		if s == http.StateClosed {
+			closed <- struct{}{}
+		}
+	}
+	srv.Config.RegisterOnShutdown(hub.Close)
+	srv.Start()
+	t.Cleanup(func() { hub.Close(); srv.Close() })
+
+	// A raw client that sends the request and never reads.
+	conn, err := net.Dial("tcp", strings.TrimPrefix(srv.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	if _, err := fmt.Fprintf(conn, "GET /api/v1/live/stream HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+
+	// New polls until the hub drops it; then the connection must close
+	// well before the one-minute write deadline.
+	deadline := time.After(30 * time.Second)
+	for id := int64(2); ; id++ {
+		reader.set(t, id, big...)
+		select {
+		case notify <- struct{}{}:
+		case <-closed:
+			return
+		case <-deadline:
+			t.Fatal("the dropped client's connection is still open after 30 s: the write wasn't cut")
+		}
+		select {
+		case <-closed:
+			return
+		case <-time.After(100 * time.Millisecond):
+		case <-deadline:
+			t.Fatal("the dropped client's connection is still open after 30 s: the write wasn't cut")
 		}
 	}
 }

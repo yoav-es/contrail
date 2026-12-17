@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/yoav-es/contrail/backend/internal/live"
@@ -167,11 +168,23 @@ func streamLive(s LiveStream, log *slog.Logger, m *metrics.Metrics) http.Handler
 		// what has been written to the client now, instead of when the
 		// server's buffer fills; SetWriteDeadline bounds one write.
 		rc := http.NewResponseController(w)
-		// A deadline left on the connection would cut a later request on
-		// the same keep-alive connection: clear it when done. (The error
-		// is ErrNotSupported for writers without deadlines, e.g. tests.)
-		defer func() { _ = rc.SetWriteDeadline(time.Time{}) }()
 		out := &sseWriter{w: w, rc: rc, m: m, filter: f}
+		// Runs before the deferred sub.Close above (defers run last-in,
+		// first-out), so the cut-off below can't touch a finished response.
+		defer out.finish()
+
+		// When the hub lets go of this client (too slow, or shutting
+		// down), a write may be blocked on a client that has stopped
+		// reading: cut it short instead of waiting out writeTimeout. The
+		// goroutine ends with the request: the server cancels r.Context()
+		// once the handler returns.
+		go func() {
+			select {
+			case <-sub.Gone():
+				out.cut()
+			case <-r.Context().Done():
+			}
+		}()
 
 		if err := out.connect(first); err != nil {
 			return
@@ -226,6 +239,40 @@ type sseWriter struct {
 	rc     *http.ResponseController
 	m      *metrics.Metrics
 	filter stream.Filter
+
+	// mu orders deadline changes between the handler and the cut-off
+	// goroutine: once stopped, no send sets a fresh deadline.
+	mu      sync.Mutex
+	stopped bool
+}
+
+// errStopped is returned by send after cut or finish.
+var errStopped = errors.New("live stream: stopped")
+
+// cut stops the stream from another goroutine: it fails a write in
+// progress at once (a past deadline; connection deadlines may be set
+// concurrently with a write) and every later send.
+func (s *sseWriter) cut() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopped {
+		return
+	}
+	s.stopped = true
+	_ = s.rc.SetWriteDeadline(time.Now())
+}
+
+// finish runs when the handler returns. A deadline left on the connection
+// would cut a later request on the same keep-alive connection, so it is
+// cleared, unless the stream was cut (that connection is closed anyway).
+// (The error is ErrNotSupported for writers without deadlines, e.g. tests.)
+func (s *sseWriter) finish() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.stopped {
+		s.stopped = true
+		_ = s.rc.SetWriteDeadline(time.Time{})
+	}
 }
 
 // connect sends the opening sequence: retry, status, snapshot.
@@ -278,7 +325,13 @@ func appendEvent(buf []byte, id, event string, data []byte) []byte {
 
 // send writes buf under a deadline and flushes.
 func (s *sseWriter) send(buf []byte) error {
+	s.mu.Lock()
+	if s.stopped {
+		s.mu.Unlock()
+		return errStopped
+	}
 	_ = s.rc.SetWriteDeadline(time.Now().Add(writeTimeout))
+	s.mu.Unlock()
 	if _, err := s.w.Write(buf); err != nil {
 		return err
 	}

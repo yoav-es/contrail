@@ -198,12 +198,19 @@ func (h *Hub) Picture() *Picture { return h.picture.Load() }
 type Subscription struct {
 	hub  *Hub
 	c    chan *Picture
+	gone chan struct{} // closed with c, but never holds buffered pictures
 	once sync.Once
 }
 
 // C delivers every new picture. The hub closes it when it drops the
 // client for falling behind, and when it shuts down.
 func (s *Subscription) C() <-chan *Picture { return s.c }
+
+// Gone is closed when the hub lets go of the client: dropped for falling
+// behind, unsubscribed, or shut down. Unlike C, it doesn't first deliver
+// the pictures still buffered, so a handler can stop at once, even in the
+// middle of a write to a client that has stopped reading.
+func (s *Subscription) Gone() <-chan struct{} { return s.gone }
 
 // Close unsubscribes. Safe to call more than once and after the hub ends.
 func (s *Subscription) Close() {
@@ -286,6 +293,7 @@ func (h *Hub) run(ctx context.Context) {
 	drop := func(s *Subscription) {
 		delete(subs, s)
 		close(s.c) // only this goroutine closes subscriber channels: never twice
+		close(s.gone)
 		h.cfg.Metrics.SetStreamClients(len(subs))
 	}
 
@@ -305,7 +313,7 @@ func (h *Hub) run(ctx context.Context) {
 				req.reply <- subReply{err: ErrFull}
 				continue
 			}
-			s := &Subscription{hub: h, c: make(chan *Picture, subscriberBuffer)}
+			s := &Subscription{hub: h, c: make(chan *Picture, subscriberBuffer), gone: make(chan struct{})}
 			subs[s] = struct{}{}
 			h.cfg.Metrics.SetStreamClients(len(subs))
 			req.reply <- subReply{sub: s, pic: h.picture.Load()}

@@ -128,16 +128,17 @@ func TestLiveStreamSlowReader(t *testing.T) {
 	healthySnaps := healthy.drain()
 
 	// The slow client: a raw connection that sends the request and never
-	// reads, with a small receive buffer.
+	// reads. Its receive buffer is left at the default: a tiny one (it was
+	// 4 KB) also shrinks the TCP window for the drain below, and on Linux
+	// the megabytes the kernel already accepted then trickle out for over
+	// a minute after the handler has returned, so the check would time
+	// the kernel, not the handler.
 	addr := strings.TrimPrefix(a.base, "http://")
 	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	if tc, ok := conn.(*net.TCPConn); ok {
-		_ = tc.SetReadBuffer(4096)
-	}
 	if _, err := fmt.Fprintf(conn, "GET /api/v1/live/stream HTTP/1.1\r\nHost: %s\r\nAccept: text/event-stream\r\n\r\n", addr); err != nil {
 		t.Fatal(err)
 	}

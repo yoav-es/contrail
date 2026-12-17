@@ -58,6 +58,12 @@ default:             // full: this client is too slow
   everyone would wait. `select` with `default` turns the send into "try,
   or give up". The dropped client's stream ends, and its `EventSource`
   reconnects to a fresh picture.
+- **Stopping mid-write.** The dropped client's handler may be stuck in a
+  write to a client that stopped reading. The hub also closes
+  `sub.Gone()`, and a small goroutine in the handler waits on it and sets
+  a write deadline in the past: the blocked `Write` fails at once.
+  (Connection deadlines may be set from another goroutine; a mutex keeps
+  the handler from setting a fresh one afterwards.)
 
 ### One goroutine owns the state (channels instead of a mutex)
 - The hub's `run` loop is the only goroutine that touches the subscriber
