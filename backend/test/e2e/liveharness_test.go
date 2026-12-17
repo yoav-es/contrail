@@ -52,6 +52,9 @@ func startPoller(t *testing.T, dsn string, env ...string) *pollerProc {
 		"LIVE_POLL_INTERVAL=1s",
 		"LIVE_SIM_AIRCRAFT=50",
 		"LIVE_BBOX="+worldBBox,
+		// Never the default data/live/recordings under the test's
+		// directory (M6, live-sources.md §7).
+		"LIVE_RECORD_DIR="+t.TempDir(),
 		// The api's listeners are off unless a test asks for them; the
 		// poller has none besides metrics.
 		"METRICS_ADDR=",
@@ -129,6 +132,7 @@ func runPoller(t *testing.T, dsn string, env ...string) runResult {
 		"LOG_LEVEL=info",
 		"LIVE_POLL_INTERVAL=1s",
 		"LIVE_SIM_AIRCRAFT=10",
+		"LIVE_RECORD_DIR="+t.TempDir(),
 		"POLLER_METRICS_ADDR="+freeAddr(t),
 	)
 	cmd.Env = append(cmd.Env, env...)

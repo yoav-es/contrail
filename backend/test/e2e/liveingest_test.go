@@ -22,15 +22,15 @@ func TestLiveIngestion(t *testing.T) {
 	pool, dsn := startDB(t, testdb.WithFixture("static_small"))
 	ctx := context.Background()
 
-	t.Run("unimplemented_sources_fail_at_startup", func(t *testing.T) {
-		for _, src := range []string{"opensky", "adsblol"} {
-			res := runPoller(t, dsn, "LIVE_SOURCE="+src)
-			if res.code == 0 {
-				t.Errorf("LIVE_SOURCE=%s: exit 0, want a startup failure (spec §1)\n%s", src, res)
-			}
-			if !strings.Contains(res.stdout, "M6") {
-				t.Errorf("LIVE_SOURCE=%s: output lacks the \"not implemented until M6\" error\n%s", src, res)
-			}
+	// M6 implements opensky and adsblol (live-sources.md §1); an unknown
+	// name still fails at startup.
+	t.Run("unknown_source_fails_at_startup", func(t *testing.T) {
+		res := runPoller(t, dsn, "LIVE_SOURCE=flightradar")
+		if res.code == 0 {
+			t.Errorf("LIVE_SOURCE=flightradar: exit 0, want a startup failure\n%s", res)
+		}
+		if !strings.Contains(res.stdout, "LIVE_SOURCE") {
+			t.Errorf("LIVE_SOURCE=flightradar: output does not name LIVE_SOURCE\n%s", res)
 		}
 		if n := countRows(t, pool, "SELECT count(*) FROM poll_runs"); n != 0 {
 			t.Errorf("a source that fails at startup wrote %d poll_runs rows; want none", n)
