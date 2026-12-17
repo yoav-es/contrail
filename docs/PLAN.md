@@ -409,7 +409,7 @@ The contract lives in `api/openapi.yaml`. TypeScript types for the frontend are 
 ```mermaid
 flowchart LR
     M0[M0 Skeleton] --> M1[M1 Static import] --> M2[M2 Core API] --> M3[M3 Frontend base] --> M4["M4 Connections + charts<br/>release v0.1.0"]
-    M4 --> M5[M5 Live ingestion, replay] --> M6[M6 OpenSky + adsb.lol] --> M7["M7 Live UI, SSE<br/>release v0.2.0"] --> M8[M8 Polish]
+    M4 --> M5[M5 Live ingestion, replay] --> M6[M6 OpenSky + adsb.lol] --> M7["M7 Live UI, SSE<br/>release v0.2.0"] --> M8["M8 Polish<br/>release v1.0.0"]
 ```
 
 | # | Milestone | Deliverable |
@@ -422,7 +422,7 @@ flowchart LR
 | M5 | Live ingestion | `PositionSource`, simulated replay source, poller (advisory lock, adaptive pacing, backoff), daily partitions with 48 h retention, `poll_runs`, current-state `aircraft` table, `/live/status` and `/live/aircraft`, poller metrics and dashboard |
 | M6 | Live sources | OpenSky (OAuth2) + adsb.lol clients, credit-aware pacing, 429 handling, privacy filter (PIA/LADD, opt-out file), recorded replay. Spec: `docs/specs/live-sources.md` |
 | M7 | Live UI | LISTEN/NOTIFY → SSE hub (`/live/stream`, `/live/snapshot`), tracks, history; Live page with instanced plane silhouettes, extrapolated motion, info panel, table, live charts; an area filter (point and radius) with the world collected by default. Spec: `docs/specs/live-ui.md`. **v0.2.0** |
-| M8 | Polish | README with architecture and screenshots, docs. (Prometheus and Grafana moved to M4.) |
+| M8 | Polish | README with architecture and screenshots, ARCHITECTURE and DECISIONS docs. (Prometheus and Grafana moved to M4.) **v1.0.0** |
 
 **Where subagents help**
 - In M3, frontend pages can be built in parallel with M2 once `openapi.yaml` is agreed.

@@ -75,14 +75,18 @@ fix(db): check errors from deferred Close calls
 ```
 
 ## Versions and releases
-- [Semantic Versioning](https://semver.org/). Below 1.0.0, each milestone release bumps MINOR.
+- [Semantic Versioning](https://semver.org/). Below 1.0.0, each milestone
+  release bumped MINOR. From 1.0.0 the API is stable: a `feat` bumps MINOR,
+  a `fix` bumps PATCH, and a breaking change needs a new MAJOR.
 - **A tag only on a release commit:**
   1. A release PR titled `chore(release): vX.Y.Z` renames **Unreleased** in
      `CHANGELOG.md` to `[X.Y.Z] - YYYY-MM-DD` and sets the same version in
-     `api/openapi.yaml`.
+     `api/openapi.yaml` and `web/package.json` (then
+     `npm install --package-lock-only` in `web/` for the lock file).
   2. After it merges, the merge commit gets an annotated tag `vX.Y.Z`.
   3. CI runs on the tag and must pass.
-- Planned: `v0.1.0` after M4 (static core), `v0.2.0` after M7 (live layer).
+- Released: `v0.1.0` after M4 (static core), `v0.2.0` after M7 (live
+  layer), `v1.0.0` after M8 (polish: the plan complete).
 
 ## Test data
 Test and demo accounts use placeholder names (`dummy1`, `dummy2`). Never use
