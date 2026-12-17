@@ -6,6 +6,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-17
+
 ### Added
 - Wave 3 contracts (M5): migration for `poll_runs`, the current-state
   `aircraft` table and day-partitioned `positions`; `/live/status` and
@@ -130,5 +132,6 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Secret scanning runs the gitleaks CLI over the full history instead of the
   gitleaks GitHub Action.
 
-[Unreleased]: https://github.com/yoav-es/contrail/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/yoav-es/contrail/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/yoav-es/contrail/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/yoav-es/contrail/releases/tag/v0.1.0
