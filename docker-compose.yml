@@ -87,6 +87,22 @@ services:
       LIVE_SIM_AIRCRAFT: ${LIVE_SIM_AIRCRAFT:-6000}
       LIVE_SIM_SEED: ${LIVE_SIM_SEED:-1}
       POLLER_METRICS_ADDR: ${POLLER_METRICS_ADDR-:9092} # internal only, scraped by Prometheus
+      # Real sources (M6, docs/specs/live-sources.md). Empty means default.
+      # Secrets come from .env only.
+      OPENSKY_CLIENT_ID: ${OPENSKY_CLIENT_ID:-}
+      OPENSKY_CLIENT_SECRET: ${OPENSKY_CLIENT_SECRET:-}
+      ADSBLOL_API_KEY: ${ADSBLOL_API_KEY:-}
+      LIVE_ADSBLOL_DAILY_REQUESTS: ${LIVE_ADSBLOL_DAILY_REQUESTS:-500}
+      LIVE_CREDITS_PER_POLL: ${LIVE_CREDITS_PER_POLL:-}
+      LIVE_PRIVACY_LISTS: ${LIVE_PRIVACY_LISTS:-adsblol}
+      LIVE_PRIVACY_REFRESH: ${LIVE_PRIVACY_REFRESH:-30m}
+      LIVE_OPTOUT_FILE: ${LIVE_OPTOUT_FILE:-}
+      LIVE_RECORD: ${LIVE_RECORD:-false}
+      LIVE_RECORD_DIR: /data/live/recordings
+      LIVE_RECORDING: ${LIVE_RECORDING:-}
+    volumes:
+      # Recordings and the opt-out file live on the host, git-ignored (data/).
+      - ./data/live:/data/live
     depends_on:
       migrate:
         condition: service_completed_successfully
