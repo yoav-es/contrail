@@ -1,0 +1,9 @@
+{
+  "name": "contrail-screenshots",
+  "private": true,
+  "description": "Takes the README screenshots from the running stack (see run.sh).",
+  "type": "module",
+  "dependencies": {
+    "playwright": "1.66.0"
+  }
+}

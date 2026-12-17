@@ -6,6 +6,36 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `docs/ARCHITECTURE.md` (the processes, package layers, data flows,
+  failure modes, observability and testing) and `docs/DECISIONS.md`
+  (23 decision records with their alternatives and costs).
+- README screenshots, taken by `scripts/screenshots/run.sh` from the
+  running stack in the Playwright Docker image (WebGL drawn on the CPU).
+- M8 module explainer and report.
+- An MIT licence for the code (the datasets keep their own).
+
+### Changed
+- The README is rewritten: what Contrail does, screenshots, how to try it,
+  the architecture and key decisions, and how quality is checked.
+- Grafana stat panels no longer turn red at 80 (Grafana's default
+  threshold): counts are green, and only Staleness (from 180 s), the 5xx
+  and k6 failure rates (from 1%) and cache rebuild errors (from 1) turn
+  red.
+- "Polls by outcome" has fixed colours (ok green, rate_limited orange,
+  error red) and is no longer stacked, so a zero series can't hide the
+  real one.
+
+### Removed
+- The hands-on task T1 (`docs/tasks/T1-etag-match.md`); the matcher it
+  described is now implemented.
+
+### Fixed
+- `If-None-Match` now follows RFC 9110's weak comparison: lists, `W/`
+  tags and malformed entries (skipped), so a browser or proxy that sends a
+  weak or listed validator gets its `304`. Before, only an exact match or
+  `*` counted.
+
 ## [0.2.0] - 2026-12-17
 
 ### Added

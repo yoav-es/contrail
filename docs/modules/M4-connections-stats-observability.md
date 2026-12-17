@@ -143,8 +143,10 @@ query is nearly free.
 - **Rule (RFC 9110 §13.1):** a matching `If-None-Match` only turns a **200**
   into a 304. An invalid request still gets its 400/404. On a match the
   handler runs, and its body bytes are discarded, not sent.
-- **`etag.go` is your task T1** (`docs/tasks/T1-etag-match.md`). The current
-  body is a placeholder: exact match plus `*`.
+- **`etag.go`:** the weak comparison of RFC 9110, done in M8. Lists,
+  `W/` on either side, `*`, and malformed entries skipped. The list is
+  scanned rather than split on commas, because `"a,b"` is one tag. (It was
+  reserved as hands-on task T1 until then.)
 
 ## 5. Metrics (`backend/internal/metrics`)
 - **Library:** `prometheus/client_golang`, with a **private registry**

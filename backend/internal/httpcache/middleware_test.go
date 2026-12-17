@@ -6,8 +6,7 @@ import (
 	"testing"
 )
 
-// These tests rely only on what the T1 placeholder already supports: an
-// exact match, a mismatch, no header and "*".
+// The middleware's own behaviour; the matching rules are in etag_test.go.
 func TestMiddleware(t *testing.T) {
 	const tag = `"d7-dev"`
 	tests := []struct {
