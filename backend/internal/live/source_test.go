@@ -3,6 +3,7 @@ package live
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -44,16 +45,23 @@ func TestRateLimitError(t *testing.T) {
 }
 
 func TestCheckSourceName(t *testing.T) {
-	if err := CheckSourceName("replay"); err != nil {
-		t.Fatal(err)
-	}
-	for _, n := range []string{"opensky", "adsblol"} {
-		if err := CheckSourceName(n); !errors.Is(err, ErrNotImplemented) {
+	for _, n := range []string{"replay", "opensky", "adsblol", "recorded"} {
+		if err := CheckSourceName(n); err != nil {
 			t.Fatalf("%s: %v", n, err)
 		}
 	}
-	if err := CheckSourceName("x"); err == nil || errors.Is(err, ErrNotImplemented) {
-		t.Fatalf("unknown: %v", err)
+	for _, n := range []string{"x", "", "OpenSky"} {
+		if err := CheckSourceName(n); err == nil || !strings.Contains(err.Error(), "recorded") {
+			t.Fatalf("%q: %v", n, err)
+		}
+	}
+}
+
+func TestSimulated(t *testing.T) {
+	for src, want := range map[string]bool{"replay": true, "recorded": true, "opensky": false, "adsblol": false} {
+		if Simulated(src) != want {
+			t.Errorf("%s: want %v", src, want)
+		}
 	}
 }
 
