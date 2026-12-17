@@ -32,8 +32,28 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Poller metrics for upstream requests, privacy drops, the privacy lists
   and recording, with new Live ingestion dashboard panels.
 - M6 spec, module explainer and report.
+- Live stream (M7): `GET /api/v1/live/stream` pushes the live picture over
+  Server-Sent Events after every poll (LISTEN/NOTIFY into an in-memory
+  hub, one database read per poll, slow clients dropped, at most
+  `LIVE_STREAM_MAX_CLIENTS`); `GET /api/v1/live/snapshot` serves the same
+  picture once.
+- `GET /api/v1/live/aircraft/{icao24}/track` (thinned to 5,000 points) and
+  `GET /api/v1/live/history` (per-poll counts).
+- Area filter: `lat`, `lon` and `radius_km` on the stream and the snapshot
+  (great-circle distance; works across the antimeridian).
+- The Live page: plane silhouettes on the globe coloured by altitude and
+  moving smoothly between polls, an info panel with the track, the feed
+  status, a searchable table, three charts and the data attribution. Click
+  the Earth or pick a preset and radius to view one area; the area is kept
+  in the URL.
+- Stream panels on the Live ingestion dashboard; M7 spec, module
+  explainer and report.
 
 ### Changed
+- `LIVE_BBOX` now defaults to the whole world (was Europe and the Middle
+  East), so every area can be viewed. Disk use rises to about 1.7 GB a day
+  (3.5–5.2 GB at 48 h retention); lower it with `LIVE_SIM_AIRCRAFT`,
+  `LIVE_RETENTION` or a smaller box.
 - `LIVE_POLL_INTERVAL` now defaults to `60s` (was `30s`), halving disk use
   to about 1.2–1.8 GB at 48 h retention.
 - Airport search is about 10× faster for broad words such as "air" (~200 ms

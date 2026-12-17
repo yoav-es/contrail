@@ -28,10 +28,19 @@ type Store interface {
 	CountPollRunsSince(ctx context.Context, since pgtype.Timestamptz) (store.CountPollRunsSinceRow, error)
 	ListLiveAircraftInBox(ctx context.Context, arg store.ListLiveAircraftInBoxParams) ([]store.ListLiveAircraftInBoxRow, error)
 	ListLiveAircraftExact(ctx context.Context, arg store.ListLiveAircraftExactParams) ([]store.ListLiveAircraftExactRow, error)
+
+	// M7: the stream hub's picture, tracks and the poll history (track.go).
+	GetLatestOkPoll(ctx context.Context) (store.GetLatestOkPollRow, error)
+	ListRecentAircraft(ctx context.Context, arg store.ListRecentAircraftParams) ([]store.ListRecentAircraftRow, error)
+	GetLatestAircraftRow(ctx context.Context, icao24 string) (store.GetLatestAircraftRowRow, error)
+	GetLatestPositionSource(ctx context.Context, arg store.GetLatestPositionSourceParams) (string, error)
+	ListTrackPoints(ctx context.Context, arg store.ListTrackPointsParams) ([]store.ListTrackPointsRow, error)
+	ListPollHistory(ctx context.Context, arg store.ListPollHistoryParams) ([]store.ListPollHistoryRow, error)
 }
 
-// Service answers /live/status and /live/aircraft. Nothing is cached: the
-// data changes with every poll.
+// Service answers /live/status, /live/aircraft, the track and the history,
+// and reads the stream hub's picture. Nothing is cached here: the data
+// changes with every poll (the hub in live/stream keeps the one copy).
 type Service struct {
 	db    Store
 	clock clock.Clock
@@ -156,27 +165,39 @@ func (s *Service) Aircraft(ctx context.Context, p AircraftParams) (model.LiveAir
 		rows = rows[:p.Limit]
 	}
 	for _, r := range rows {
-		age := max(0, int64(math.Floor(now.Sub(r.LastSeen.Time).Seconds())))
-		heading := round1(r.HeadingDeg)
-		if heading != nil && *heading >= 360 {
-			*heading = 0 // 359.96 rounds to 360.0, which is 0
-		}
-		out.Items = append(out.Items, model.LiveAircraft{
-			ICAO24:         r.Icao24,
-			Source:         r.Source,
-			Callsign:       nonEmpty(r.Callsign),
-			OriginCountry:  nonEmpty(r.OriginCountry),
-			Location:       model.Location{Lat: model.Coord(r.Lat), Lon: model.Coord(r.Lon)},
-			AltitudeM:      round1(r.BaroAltitudeM),
-			VelocityMS:     round1(r.VelocityMs),
-			HeadingDeg:     heading,
-			VerticalRateMS: round1(r.VerticalRateMs),
-			OnGround:       r.OnGround,
-			LastSeen:       r.LastSeen.Time.UTC(),
-			AgeS:           age,
-		})
+		out.Items = append(out.Items, toLiveAircraft(r, now))
 	}
 	return out, nil
+}
+
+// toLiveAircraft converts a current-state row; age_s is relative to now.
+func toLiveAircraft(r store.ListLiveAircraftExactRow, now time.Time) model.LiveAircraft {
+	return model.LiveAircraft{
+		ICAO24:         r.Icao24,
+		Source:         r.Source,
+		Callsign:       nonEmpty(r.Callsign),
+		OriginCountry:  nonEmpty(r.OriginCountry),
+		Location:       model.Location{Lat: model.Coord(r.Lat), Lon: model.Coord(r.Lon)},
+		AltitudeM:      round1(r.BaroAltitudeM),
+		VelocityMS:     round1(r.VelocityMs),
+		HeadingDeg:     heading1(r.HeadingDeg),
+		VerticalRateMS: round1(r.VerticalRateMs),
+		OnGround:       r.OnGround,
+		LastSeen:       r.LastSeen.Time.UTC(),
+		AgeS:           wholeSeconds(now.Sub(r.LastSeen.Time)),
+	}
+}
+
+// wholeSeconds floors d to seconds, never below 0.
+func wholeSeconds(d time.Duration) int64 { return max(0, int64(math.Floor(d.Seconds()))) }
+
+// heading1 is round1 for a heading: 359.96 rounds to 360.0, which is 0.
+func heading1(f pgtype.Float4) *float64 {
+	h := round1(f)
+	if h != nil && *h >= 360 {
+		*h = 0
+	}
+	return h
 }
 
 // nonEmpty maps NULL and "" to a JSON null.

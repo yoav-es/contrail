@@ -63,16 +63,24 @@ func run() error {
 		app.WithEngine(cfg.ConnectionsEngine),
 		app.WithBuildID(buildID),
 		app.WithMetrics(m),
+		app.WithLiveStream(cfg.LiveStreamMaxClients, cfg.LiveStreamRefresh),
 	)
 	if err != nil {
 		return err
 	}
 
-	servers := []*http.Server{{
+	// No WriteTimeout: /live/stream responses last as long as the client
+	// stays; each stream write has its own deadline instead.
+	apiServer := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           api.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
-	}}
+	}
+	// Shutdown waits for running requests to finish, and an SSE stream
+	// never does by itself. RegisterOnShutdown runs api.Close when
+	// Shutdown starts: the hub closes every stream, the handlers return.
+	apiServer.RegisterOnShutdown(api.Close)
+	servers := []*http.Server{apiServer}
 	if cfg.MetricsAddr != "" {
 		mux := http.NewServeMux()
 		mux.Handle("GET /metrics", m.Handler())
@@ -97,7 +105,8 @@ func run() error {
 		}()
 	}
 
-	// /healthz answers already; /readyz waits for the first snapshot.
+	// /healthz answers already; /readyz waits for the first snapshot,
+	// which Start builds after the stream hub's first picture.
 	api.Start(ctx, log, cfg.CacheRefreshInterval)
 
 	// Wait for whichever comes first: a shutdown signal or a server failure.

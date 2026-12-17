@@ -56,6 +56,7 @@ type Services struct {
 	Connections ConnectionService
 	Stats       StatsService
 	Live        LiveService // nil leaves /live/* unrouted (handler tests)
+	Stream      LiveStream  // nil leaves /live/stream and /live/snapshot unrouted
 }
 
 // Page sizes from the spec.

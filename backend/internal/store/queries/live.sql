@@ -80,3 +80,68 @@ WHERE last_seen >= @since::timestamptz
   AND ST_Y(location::geometry) BETWEEN @min_lat::float8 AND @max_lat::float8
 ORDER BY icao24, source
 LIMIT @row_limit::int4;
+
+-- name: GetLatestOkPoll :one
+-- The latest successful poll: the stream hub's picture is labelled with it.
+SELECT id, source
+FROM poll_runs
+WHERE status = 'ok'
+ORDER BY started_at DESC, id DESC
+LIMIT 1;
+
+-- name: ListRecentAircraft :many
+-- The stream hub's picture (docs/specs/live-ui.md §1): every aircraft seen
+-- since @since, newest report first, so a LIMIT keeps the freshest ones.
+SELECT source, icao24, callsign, origin_country, last_seen,
+       ST_Y(location::geometry)::float8 AS lat,
+       ST_X(location::geometry)::float8 AS lon,
+       baro_altitude_m, velocity_ms, heading_deg, vertical_rate_ms, on_ground
+FROM aircraft
+WHERE last_seen >= @since::timestamptz
+ORDER BY last_seen DESC, icao24, source
+LIMIT @row_limit::int4;
+
+-- name: GetLatestAircraftRow :one
+-- The newest current-state row of one aircraft, whatever its source.
+SELECT source, callsign
+FROM aircraft
+WHERE icao24 = @icao24::text
+ORDER BY last_seen DESC, source
+LIMIT 1;
+
+-- name: GetLatestPositionSource :one
+-- With no current-state row: the source of the aircraft's newest position
+-- inside the window.
+SELECT source
+FROM positions
+WHERE icao24 = @icao24::text
+  AND observed_at >= @since::timestamptz
+ORDER BY observed_at DESC, source
+LIMIT 1;
+
+-- name: ListTrackPoints :many
+-- One aircraft's positions in the window, oldest first. The condition
+-- matches the primary key (source, icao24, observed_at), and the range on
+-- the partition key prunes the partitions outside the window.
+SELECT observed_at,
+       ST_Y(location::geometry)::float8 AS lat,
+       ST_X(location::geometry)::float8 AS lon,
+       baro_altitude_m, velocity_ms, heading_deg, on_ground
+FROM positions
+WHERE source = @source::text
+  AND icao24 = @icao24::text
+  AND observed_at >= @since::timestamptz
+ORDER BY observed_at;
+
+-- name: ListPollHistory :many
+-- Polls that finished since @since, oldest first; at most @row_limit, the
+-- newest kept.
+SELECT finished_at, source, status, aircraft_count
+FROM (
+    SELECT id, finished_at, source, status, aircraft_count
+    FROM poll_runs
+    WHERE finished_at >= @since::timestamptz
+    ORDER BY finished_at DESC, id DESC
+    LIMIT @row_limit::int4
+) newest
+ORDER BY finished_at, id;

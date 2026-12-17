@@ -38,7 +38,11 @@ export type CountryStats = Schemas['CountryStats']
 export type NetworkAirport = Schemas['NetworkAirport']
 
 // Response bodies and query options of the M4 endpoints.
-type Ok<P extends keyof paths> = paths[P]['get']['responses'][200]['content']['application/json']
+// (A conditional type: /live/stream answers text/event-stream, not JSON,
+// so "the JSON body" only exists for some paths.)
+type Ok<P extends keyof paths> = paths[P]['get']['responses'][200]['content'] extends { 'application/json': infer J }
+  ? J
+  : never
 type Query<P extends keyof paths> = NonNullable<paths[P]['get']['parameters']['query']>
 export type Connections = Ok<'/connections'>
 export type ConnectionsQuery = Query<'/connections'>
@@ -46,3 +50,12 @@ export type DistanceHistogram = Ok<'/stats/routes/distance-histogram'>
 export type TopAirportsBy = NonNullable<Query<'/stats/airports/top'>['by']>
 export type CountriesBy = NonNullable<Query<'/stats/countries'>['by']>
 export type BucketKm = NonNullable<Query<'/stats/routes/distance-histogram'>['bucket_km']>
+
+// The live layer (M7).
+export type LiveStatus = Schemas['LiveStatus']
+export type LiveAircraft = Schemas['LiveAircraft']
+export type LiveSnapshot = Schemas['LiveSnapshot']
+export type LiveTrack = Schemas['LiveTrack']
+export type LiveTrackPoint = LiveTrack['points'][number]
+export type LiveHistory = Schemas['LiveHistory']
+export type LiveHistoryItem = LiveHistory['items'][number]

@@ -21,9 +21,23 @@ interface Props<T extends RowData> {
   /** Render only the first N rows, with a "Show more" button. */
   pageSize?: number
   getRowId?: (row: T) => string
+  /** Makes rows clickable (and focusable: Enter or Space selects). */
+  onRowClick?: (row: T) => void
+  /** The row id to mark as selected (needs `getRowId`). */
+  selectedRowId?: string | null
 }
 
-export function DataTable<T extends RowData>({ data, columns, label, initialSort = [], sortable = true, pageSize, getRowId }: Props<T>) {
+export function DataTable<T extends RowData>({
+  data,
+  columns,
+  label,
+  initialSort = [],
+  sortable = true,
+  pageSize,
+  getRowId,
+  onRowClick,
+  selectedRowId,
+}: Props<T>) {
   const [visible, setVisible] = useState(pageSize ?? Infinity)
   const table = useTable({
     features: tableFeatureSet,
@@ -70,7 +84,21 @@ export function DataTable<T extends RowData>({ data, columns, label, initialSort
         </thead>
         <tbody>
           {shown.map((row) => (
-            <tr key={row.id}>
+            <tr
+              key={row.id}
+              {...(onRowClick && {
+                className: 'clickable-row',
+                tabIndex: 0,
+                'aria-selected': row.id === selectedRowId,
+                onClick: () => onRowClick(row.original),
+                onKeyDown: (e: React.KeyboardEvent) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    onRowClick(row.original)
+                  }
+                },
+              })}
+            >
               {row.getAllCells().map((cell) => (
                 <td key={cell.id}>
                   <table.FlexRender cell={cell} />

@@ -332,6 +332,101 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/live/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Live aircraft pushed after every poll (Server-Sent Events).
+         * @description A long-lived `text/event-stream` response. The browser's `EventSource`
+         *     reconnects by itself. Events (full detail in docs/specs/live-ui.md):
+         *
+         *     - `status`: a `LiveStatus` JSON. Sent on connect, after every poll
+         *       and every 60 s.
+         *     - `snapshot`: a `LiveSnapshot` JSON, the whole current picture (never
+         *       a diff). Sent on connect and after every poll. `id:` is the poll id.
+         *     - A `: ping` comment every 15 s keeps proxies from closing the
+         *       connection.
+         *
+         *     Not cached (`Cache-Control: no-store`). At most
+         *     `LIVE_STREAM_MAX_CLIENTS` streams; beyond that the answer is 503.
+         */
+        get: operations["streamLive"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/live/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The current live picture once, the same as the stream's `snapshot` event.
+         * @description Served from the stream hub's in-memory copy, refreshed after every
+         *     poll: no database read per request. For clients without SSE, curl
+         *     and tests. Not cached: `Cache-Control: no-store`.
+         */
+        get: operations["getLiveSnapshot"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/live/aircraft/{icao24}/track": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One aircraft's recent positions, oldest first.
+         * @description Reads the `positions` history (kept for `LIVE_RETENTION`, 48 h by
+         *     default). When the aircraft has rows from more than one source, the
+         *     source of its latest row is used. Not cached: `Cache-Control: no-store`.
+         */
+        get: operations["getLiveTrack"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/live/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Recent polls, oldest first, for the live charts.
+         * @description One item per poll from the poll log. Not cached: `Cache-Control: no-store`.
+         */
+        get: operations["getLiveHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -526,7 +621,7 @@ export interface components {
              * @example replay
              */
             source: string | null;
-            /** @description True when the source is the simulator (replay). */
+            /** @description True when the data is not live now: the simulator (`replay`) or a recording (`recorded`). */
             simulated: boolean;
             /** Format: date-time */
             last_poll_at: string | null;
@@ -563,6 +658,49 @@ export interface components {
             /** @description Seconds between last_seen and as_of. */
             age_s: number;
         };
+        LiveSnapshot: {
+            /** @description The poll this picture comes from; null before the first poll. */
+            poll_id: number | null;
+            /** Format: date-time */
+            as_of: string;
+            source: string | null;
+            simulated: boolean;
+            /** @description True when more than 10,000 aircraft matched. */
+            truncated: boolean;
+            items: components["schemas"]["LiveAircraft"][];
+        };
+        LiveTrack: {
+            icao24: string;
+            source: string;
+            /** @description From the aircraft's latest row. */
+            callsign: string | null;
+            /** @description True when the points were thinned to 5,000. */
+            truncated?: boolean;
+            points: {
+                /** Format: date-time */
+                at: string;
+                location: components["schemas"]["Location"];
+                altitude_m: number | null;
+                velocity_ms: number | null;
+                heading_deg: number | null;
+                on_ground: boolean;
+            }[];
+        };
+        LiveHistory: {
+            window_s: number;
+            items: {
+                /**
+                 * Format: date-time
+                 * @description When the poll finished.
+                 */
+                at: string;
+                source: string;
+                /** @enum {string} */
+                status: "ok" | "rate_limited" | "error";
+                /** @description Aircraft written by that poll (0 unless ok). */
+                aircraft: number;
+            }[];
+        };
     };
     responses: {
         /** @description Error */
@@ -590,6 +728,15 @@ export interface components {
         Cursor: string;
         /** @description IATA (e.g. TLV) or ident/ICAO (e.g. LLBG). Case-insensitive. */
         AirportCode: string;
+        /**
+         * @description Centre of the area, in degrees. With `lon`, keeps only aircraft within
+         *     `radius_km` (great-circle distance). Both or neither; not with `bbox`.
+         */
+        AreaLat: number;
+        /** @description Centre of the area, in degrees. See `lat`. */
+        AreaLon: number;
+        /** @description Radius of the area around (`lat`, `lon`). Only with them. */
+        AreaRadius: number;
         AirlineId: number;
     };
     requestBodies: never;
@@ -1083,6 +1230,130 @@ export interface operations {
                         truncated: boolean;
                         items: components["schemas"]["LiveAircraft"][];
                     };
+                };
+            };
+            400: components["responses"]["Problem"];
+        };
+    };
+    streamLive: {
+        parameters: {
+            query?: {
+                /** @description `minLon,minLat,maxLon,maxLat`. Omit for the whole world. Not with `lat`/`lon`. */
+                bbox?: string;
+                /**
+                 * @description Centre of the area, in degrees. With `lon`, keeps only aircraft within
+                 *     `radius_km` (great-circle distance). Both or neither; not with `bbox`.
+                 */
+                lat?: components["parameters"]["AreaLat"];
+                /** @description Centre of the area, in degrees. See `lat`. */
+                lon?: components["parameters"]["AreaLon"];
+                /** @description Radius of the area around (`lat`, `lon`). Only with them. */
+                radius_km?: components["parameters"]["AreaRadius"];
+                /**
+                 * @description Only aircraft whose last report is at most this old. The default
+                 *     (600) is longer than `/live/aircraft`'s, so aircraft from a source
+                 *     that polls every few minutes don't vanish between polls.
+                 */
+                max_age_s?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description An event stream */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            400: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    getLiveSnapshot: {
+        parameters: {
+            query?: {
+                /** @description `minLon,minLat,maxLon,maxLat`. Omit for the whole world. Not with `lat`/`lon`. */
+                bbox?: string;
+                /**
+                 * @description Centre of the area, in degrees. With `lon`, keeps only aircraft within
+                 *     `radius_km` (great-circle distance). Both or neither; not with `bbox`.
+                 */
+                lat?: components["parameters"]["AreaLat"];
+                /** @description Centre of the area, in degrees. See `lat`. */
+                lon?: components["parameters"]["AreaLon"];
+                /** @description Radius of the area around (`lat`, `lon`). Only with them. */
+                radius_km?: components["parameters"]["AreaRadius"];
+                max_age_s?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The current picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveSnapshot"];
+                };
+            };
+            400: components["responses"]["Problem"];
+        };
+    };
+    getLiveTrack: {
+        parameters: {
+            query?: {
+                /** @description How far back, in seconds. */
+                since_s?: number;
+            };
+            header?: never;
+            path: {
+                icao24: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The track */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveTrack"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    getLiveHistory: {
+        parameters: {
+            query?: {
+                window_s?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Polls */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveHistory"];
                 };
             };
             400: components["responses"]["Problem"];

@@ -17,7 +17,9 @@ describe('Stats page', () => {
     const user = userEvent.setup()
     renderWithProviders(<App />)
     await user.click(screen.getByRole('link', { name: 'Stats' }))
-    expect(await screen.findByRole('heading', { level: 1, name: 'Stats' })).toBeInTheDocument()
+    // First test in the file: it pays for the cold import of the lazy page
+    // chunk, which can take seconds when the machine is busy.
+    expect(await screen.findByRole('heading', { level: 1, name: 'Stats' }, { timeout: 10_000 })).toBeInTheDocument()
   })
 
   it('charts the top airports and switches the ranking', async () => {

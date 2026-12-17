@@ -12,6 +12,7 @@ import {
   problem,
   summary,
 } from './shared'
+import { handleLive } from './live'
 import { handleStats } from './stats'
 
 export { problem } from './shared'
@@ -186,6 +187,7 @@ export function handle(method: string, url: URL): Response {
   }
   if (path === '/connections') return handleConnections(params)
   if (path.startsWith('/stats/')) return handleStats(path, params)
+  if (path.startsWith('/live/')) return handleLive(path, params)
   if (path === '/airlines') return listAirlines(params)
   if ((m = path.match(/^\/airlines\/([^/]+)(\/routes)?$/))) {
     const airline = findAirline(decodeURIComponent(m[1]))

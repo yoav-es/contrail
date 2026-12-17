@@ -111,7 +111,7 @@ func PollerFromEnv(lookup func(string) (string, bool)) (Poller, error) {
 	if err := live.CheckSourceName(cfg.Source); err != nil {
 		return Poller{}, err
 	}
-	if cfg.BBox, err = live.ParseBBox(valueOr(get("LIVE_BBOX"), "-25,10,65,72")); err != nil {
+	if cfg.BBox, err = live.ParseBBox(valueOr(get("LIVE_BBOX"), "-180,-90,180,90")); err != nil {
 		return Poller{}, fmt.Errorf("LIVE_BBOX: %w", err)
 	}
 

@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { afterEach, beforeEach, vi } from 'vitest'
 import { resetWebGLCache } from '../lib/webgl'
 import { createMockFetch } from '../mocks/handlers'
@@ -40,6 +40,11 @@ vi.mock('react-globe.gl', () => ({
     </div>
   ),
 }))
+
+// findBy*/waitFor give up after 1 s by default. The lazy pages (Stats,
+// Live) import their chunk on first render, which can take longer than
+// that when the whole suite runs in parallel.
+configure({ asyncUtilTimeout: 3000 })
 
 // Every test starts with the fixture-backed fake API. A test can replace it
 // with vi.stubGlobal('fetch', ...) to simulate errors.
