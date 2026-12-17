@@ -11,6 +11,51 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countAirportMatches = `-- name: CountAirportMatches :one
+SELECT count(*)::int4
+FROM (
+    SELECT 1
+    FROM airports a
+    WHERE (a.name ILIKE $1::text
+           OR a.municipality ILIKE $1::text)
+      AND ($2::text IS NULL OR a.country_code = CAST($2::text AS bpchar))
+      AND (cardinality($3::text[]) = 0 OR a.type = ANY ($3::text[]))
+      AND ($4::bool IS NULL
+           OR $4::bool = (
+                  EXISTS (SELECT 1 FROM routes r WHERE r.src_airport_id = a.id)
+               OR EXISTS (SELECT 1 FROM routes r WHERE r.dst_airport_id = a.id)))
+    LIMIT $5::int4
+) m
+`
+
+type CountAirportMatchesParams struct {
+	Pattern   string
+	Country   pgtype.Text
+	Types     []string
+	HasRoutes pgtype.Bool
+	Cap       int32
+}
+
+// Probe for search: roughly how many airports SearchAirports would score,
+// capped at @cap so a broad term stops counting early. The service picks
+// SearchAirports below the cap and SearchAirportsBroad at it. Both return
+// the same page, so this only has to be a good estimate, and cheap: it
+// counts substring matches only. Those are what make a term broad ("air"
+// is in most names); the similarity check (%) would cost as much as the
+// search itself.
+func (q *Queries) CountAirportMatches(ctx context.Context, arg CountAirportMatchesParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countAirportMatches,
+		arg.Pattern,
+		arg.Country,
+		arg.Types,
+		arg.HasRoutes,
+		arg.Cap,
+	)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const findAirportByCode = `-- name: FindAirportByCode :one
 SELECT a.id, a.ident, a.iata, a.icao, a.name, a.type, a.municipality,
        a.country_code, a.region_code, a.elevation_ft, a.scheduled_service,
@@ -457,6 +502,174 @@ func (q *Queries) SearchAirports(ctx context.Context, arg SearchAirportsParams) 
 	items := []SearchAirportsRow{}
 	for rows.Next() {
 		var i SearchAirportsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Ident,
+			&i.Iata,
+			&i.Name,
+			&i.Type,
+			&i.Municipality,
+			&i.CountryCode,
+			&i.Lat,
+			&i.Lon,
+			&i.ExactRank,
+			&i.NegScore,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchAirportsBroad = `-- name: SearchAirportsBroad :many
+WITH cand AS (
+    (SELECT a.id
+     FROM airports a
+     WHERE (a.iata = upper($6::text)::bpchar
+            OR a.icao = upper($6::text)::bpchar
+            OR a.ident = upper($6::text)))
+    UNION
+    (SELECT a.id
+     FROM airports a
+     WHERE (a.name % $6::text
+            OR a.municipality % $6::text
+            OR a.name ILIKE $7::text
+            OR a.municipality ILIKE $7::text)
+       AND ($8::text IS NULL OR a.country_code = CAST($8::text AS bpchar))
+       AND (cardinality($9::text[]) = 0 OR a.type = ANY ($9::text[]))
+       AND ($10::bool IS NULL
+            OR $10::bool = (
+                   EXISTS (SELECT 1 FROM routes r WHERE r.src_airport_id = a.id)
+                OR EXISTS (SELECT 1 FROM routes r WHERE r.dst_airport_id = a.id)))
+       AND (NOT $1::bool
+            OR ((CASE WHEN a.iata = upper($6::text)::bpchar
+                        OR a.icao = upper($6::text)::bpchar
+                        OR a.ident = upper($6::text)
+                      THEN 0 ELSE 1 END)::int4,
+                (-greatest(similarity(a.name, $6::text),
+                           coalesce(similarity(a.municipality, $6::text), 0)))::float8,
+                a.id) > ($2::int4, $3::float8, $4::int8))
+     ORDER BY lower(a.name) <-> lower($6::text), a.id
+     LIMIT $5::int4)
+    UNION
+    (SELECT a.id
+     FROM airports a
+     WHERE (a.name % $6::text
+            OR a.municipality % $6::text
+            OR a.name ILIKE $7::text
+            OR a.municipality ILIKE $7::text)
+       AND ($8::text IS NULL OR a.country_code = CAST($8::text AS bpchar))
+       AND (cardinality($9::text[]) = 0 OR a.type = ANY ($9::text[]))
+       AND ($10::bool IS NULL
+            OR $10::bool = (
+                   EXISTS (SELECT 1 FROM routes r WHERE r.src_airport_id = a.id)
+                OR EXISTS (SELECT 1 FROM routes r WHERE r.dst_airport_id = a.id)))
+       AND (NOT $1::bool
+            OR ((CASE WHEN a.iata = upper($6::text)::bpchar
+                        OR a.icao = upper($6::text)::bpchar
+                        OR a.ident = upper($6::text)
+                      THEN 0 ELSE 1 END)::int4,
+                (-greatest(similarity(a.name, $6::text),
+                           coalesce(similarity(a.municipality, $6::text), 0)))::float8,
+                a.id) > ($2::int4, $3::float8, $4::int8))
+     ORDER BY lower(a.municipality) <-> lower($6::text), a.id
+     LIMIT $5::int4)
+),
+keyed AS (
+    SELECT a.id, a.ident, a.iata, a.name, a.type, a.municipality, a.country_code,
+           ST_Y(a.location::geometry)::float8 AS lat,
+           ST_X(a.location::geometry)::float8 AS lon,
+           (CASE WHEN a.iata = upper($6::text)::bpchar
+                   OR a.icao = upper($6::text)::bpchar
+                   OR a.ident = upper($6::text)
+                 THEN 0 ELSE 1
+            END)::int4 AS exact_rank,
+           (-greatest(similarity(a.name, $6::text),
+                      coalesce(similarity(a.municipality, $6::text), 0)))::float8 AS neg_score
+    FROM cand
+    JOIN airports a USING (id)
+    -- Set 1 skipped the filters to stay index-only; apply them here.
+    WHERE ($8::text IS NULL OR a.country_code = CAST($8::text AS bpchar))
+      AND (cardinality($9::text[]) = 0 OR a.type = ANY ($9::text[]))
+      AND ($10::bool IS NULL
+           OR $10::bool = (
+                  EXISTS (SELECT 1 FROM routes r WHERE r.src_airport_id = a.id)
+               OR EXISTS (SELECT 1 FROM routes r WHERE r.dst_airport_id = a.id)))
+)
+SELECT k.id, k.ident, k.iata, k.name, k.type, k.municipality, k.country_code,
+       k.lat, k.lon, k.exact_rank, k.neg_score
+FROM keyed k
+WHERE NOT $1::bool
+   OR (k.exact_rank, k.neg_score, k.id) > ($2::int4, $3::float8, $4::int8)
+ORDER BY k.exact_rank, k.neg_score, k.id
+LIMIT $5::int4
+`
+
+type SearchAirportsBroadParams struct {
+	After      bool
+	AfterRank  int32
+	AfterScore float64
+	AfterID    int64
+	RowLimit   int32
+	Q          string
+	Pattern    string
+	Country    pgtype.Text
+	Types      []string
+	HasRoutes  pgtype.Bool
+}
+
+type SearchAirportsBroadRow struct {
+	ID           int64
+	Ident        string
+	Iata         pgtype.Text
+	Name         string
+	Type         string
+	Municipality pgtype.Text
+	CountryCode  string
+	Lat          float64
+	Lon          float64
+	ExactRank    int32
+	NegScore     float64
+}
+
+// Same rows, order and cursor as SearchAirports, for terms that match many
+// airports. Instead of scoring every match, it takes three small candidate
+// sets and ranks only those:
+//  1. exact code matches (a handful at most);
+//  2. the first @row_limit matches in name-similarity order;
+//  3. the first @row_limit matches in municipality-similarity order.
+//
+// 2 and 3 walk the GiST indexes from 00004 nearest-first and stop early.
+// Why this is exact: a row's score is the better of its two similarities.
+// If that is its name similarity, every row ahead of it in set 2 has a
+// score at least as good (ties broken by id), so it can't be pushed out of
+// the top @row_limit of set 2 without also being outside the final page.
+// Same for municipality and set 3. pg_trgm ignores case, so ordering by
+// lower(name) gives the same order as name.
+func (q *Queries) SearchAirportsBroad(ctx context.Context, arg SearchAirportsBroadParams) ([]SearchAirportsBroadRow, error) {
+	rows, err := q.db.Query(ctx, searchAirportsBroad,
+		arg.After,
+		arg.AfterRank,
+		arg.AfterScore,
+		arg.AfterID,
+		arg.RowLimit,
+		arg.Q,
+		arg.Pattern,
+		arg.Country,
+		arg.Types,
+		arg.HasRoutes,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SearchAirportsBroadRow{}
+	for rows.Next() {
+		var i SearchAirportsBroadRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Ident,

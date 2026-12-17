@@ -69,6 +69,19 @@ both written from this file plus the OpenAPI spec. Examples use the
   - `q=tlv`: first item `TLV`
   - `q=london`: LHR and LGW, both matched by municipality
   - `q=gurion`: TLV
+- **Search performance** (added after M5; the results above don't change):
+  - **The problem:** a short word inside most names ("air" is in "Airport")
+    matches ~43k of ~49k airports. Scoring and sorting all of them took
+    ~200 ms.
+  - **The fix:** a cheap probe counts substring matches, capped at 800.
+    Below the cap, the plain query runs as before. At the cap, a "broad"
+    query walks GiST trigram indexes (migration 00004) nearest-first and
+    ranks only the first page's worth of candidates from each.
+  - **Exactness:** both queries return the same pages and cursors, checked
+    by `TestSearchQueriesAgree` (`internal/airports`).
+  - **Measured through the API** (median of 30 requests): broad words
+    ~200 ms → ~20 ms; specific and medium terms unchanged within noise
+    (4–27 ms).
 
 ## `GET /airports/nearby`
 - Uses `ST_DWithin` on the geography column. Results are ordered by distance

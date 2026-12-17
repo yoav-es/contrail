@@ -79,6 +79,125 @@ WHERE NOT @after::bool
 ORDER BY k.exact_rank, k.neg_score, k.id
 LIMIT @row_limit::int4;
 
+-- name: CountAirportMatches :one
+-- Probe for search: roughly how many airports SearchAirports would score,
+-- capped at @cap so a broad term stops counting early. The service picks
+-- SearchAirports below the cap and SearchAirportsBroad at it. Both return
+-- the same page, so this only has to be a good estimate, and cheap: it
+-- counts substring matches only. Those are what make a term broad ("air"
+-- is in most names); the similarity check (%) would cost as much as the
+-- search itself.
+SELECT count(*)::int4
+FROM (
+    SELECT 1
+    FROM airports a
+    WHERE (a.name ILIKE @pattern::text
+           OR a.municipality ILIKE @pattern::text)
+      AND (sqlc.narg('country')::text IS NULL OR a.country_code = CAST(sqlc.narg('country')::text AS bpchar))
+      AND (cardinality(@types::text[]) = 0 OR a.type = ANY (@types::text[]))
+      AND (sqlc.narg('has_routes')::bool IS NULL
+           OR sqlc.narg('has_routes')::bool = (
+                  EXISTS (SELECT 1 FROM routes r WHERE r.src_airport_id = a.id)
+               OR EXISTS (SELECT 1 FROM routes r WHERE r.dst_airport_id = a.id)))
+    LIMIT @cap::int4
+) m;
+
+-- name: SearchAirportsBroad :many
+-- Same rows, order and cursor as SearchAirports, for terms that match many
+-- airports. Instead of scoring every match, it takes three small candidate
+-- sets and ranks only those:
+--   1. exact code matches (a handful at most);
+--   2. the first @row_limit matches in name-similarity order;
+--   3. the first @row_limit matches in municipality-similarity order.
+-- 2 and 3 walk the GiST indexes from 00004 nearest-first and stop early.
+-- Why this is exact: a row's score is the better of its two similarities.
+-- If that is its name similarity, every row ahead of it in set 2 has a
+-- score at least as good (ties broken by id), so it can't be pushed out of
+-- the top @row_limit of set 2 without also being outside the final page.
+-- Same for municipality and set 3. pg_trgm ignores case, so ordering by
+-- lower(name) gives the same order as name.
+WITH cand AS (
+    (SELECT a.id
+     FROM airports a
+     WHERE (a.iata = upper(@q::text)::bpchar
+            OR a.icao = upper(@q::text)::bpchar
+            OR a.ident = upper(@q::text)))
+    UNION
+    (SELECT a.id
+     FROM airports a
+     WHERE (a.name % @q::text
+            OR a.municipality % @q::text
+            OR a.name ILIKE @pattern::text
+            OR a.municipality ILIKE @pattern::text)
+       AND (sqlc.narg('country')::text IS NULL OR a.country_code = CAST(sqlc.narg('country')::text AS bpchar))
+       AND (cardinality(@types::text[]) = 0 OR a.type = ANY (@types::text[]))
+       AND (sqlc.narg('has_routes')::bool IS NULL
+            OR sqlc.narg('has_routes')::bool = (
+                   EXISTS (SELECT 1 FROM routes r WHERE r.src_airport_id = a.id)
+                OR EXISTS (SELECT 1 FROM routes r WHERE r.dst_airport_id = a.id)))
+       AND (NOT @after::bool
+            OR ((CASE WHEN a.iata = upper(@q::text)::bpchar
+                        OR a.icao = upper(@q::text)::bpchar
+                        OR a.ident = upper(@q::text)
+                      THEN 0 ELSE 1 END)::int4,
+                (-greatest(similarity(a.name, @q::text),
+                           coalesce(similarity(a.municipality, @q::text), 0)))::float8,
+                a.id) > (@after_rank::int4, @after_score::float8, @after_id::int8))
+     ORDER BY lower(a.name) <-> lower(@q::text), a.id
+     LIMIT @row_limit::int4)
+    UNION
+    (SELECT a.id
+     FROM airports a
+     WHERE (a.name % @q::text
+            OR a.municipality % @q::text
+            OR a.name ILIKE @pattern::text
+            OR a.municipality ILIKE @pattern::text)
+       AND (sqlc.narg('country')::text IS NULL OR a.country_code = CAST(sqlc.narg('country')::text AS bpchar))
+       AND (cardinality(@types::text[]) = 0 OR a.type = ANY (@types::text[]))
+       AND (sqlc.narg('has_routes')::bool IS NULL
+            OR sqlc.narg('has_routes')::bool = (
+                   EXISTS (SELECT 1 FROM routes r WHERE r.src_airport_id = a.id)
+                OR EXISTS (SELECT 1 FROM routes r WHERE r.dst_airport_id = a.id)))
+       AND (NOT @after::bool
+            OR ((CASE WHEN a.iata = upper(@q::text)::bpchar
+                        OR a.icao = upper(@q::text)::bpchar
+                        OR a.ident = upper(@q::text)
+                      THEN 0 ELSE 1 END)::int4,
+                (-greatest(similarity(a.name, @q::text),
+                           coalesce(similarity(a.municipality, @q::text), 0)))::float8,
+                a.id) > (@after_rank::int4, @after_score::float8, @after_id::int8))
+     ORDER BY lower(a.municipality) <-> lower(@q::text), a.id
+     LIMIT @row_limit::int4)
+),
+keyed AS (
+    SELECT a.id, a.ident, a.iata, a.name, a.type, a.municipality, a.country_code,
+           ST_Y(a.location::geometry)::float8 AS lat,
+           ST_X(a.location::geometry)::float8 AS lon,
+           (CASE WHEN a.iata = upper(@q::text)::bpchar
+                   OR a.icao = upper(@q::text)::bpchar
+                   OR a.ident = upper(@q::text)
+                 THEN 0 ELSE 1
+            END)::int4 AS exact_rank,
+           (-greatest(similarity(a.name, @q::text),
+                      coalesce(similarity(a.municipality, @q::text), 0)))::float8 AS neg_score
+    FROM cand
+    JOIN airports a USING (id)
+    -- Set 1 skipped the filters to stay index-only; apply them here.
+    WHERE (sqlc.narg('country')::text IS NULL OR a.country_code = CAST(sqlc.narg('country')::text AS bpchar))
+      AND (cardinality(@types::text[]) = 0 OR a.type = ANY (@types::text[]))
+      AND (sqlc.narg('has_routes')::bool IS NULL
+           OR sqlc.narg('has_routes')::bool = (
+                  EXISTS (SELECT 1 FROM routes r WHERE r.src_airport_id = a.id)
+               OR EXISTS (SELECT 1 FROM routes r WHERE r.dst_airport_id = a.id)))
+)
+SELECT k.id, k.ident, k.iata, k.name, k.type, k.municipality, k.country_code,
+       k.lat, k.lon, k.exact_rank, k.neg_score
+FROM keyed k
+WHERE NOT @after::bool
+   OR (k.exact_rank, k.neg_score, k.id) > (@after_rank::int4, @after_score::float8, @after_id::int8)
+ORDER BY k.exact_rank, k.neg_score, k.id
+LIMIT @row_limit::int4;
+
 -- name: ListAirportsNearby :many
 -- Airports within radius_m metres of a point, nearest first. ST_DWithin on
 -- geography uses the GiST index and measures on the spheroid.
